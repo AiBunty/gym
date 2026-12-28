@@ -1,5 +1,5 @@
 const FALLBACK_APPS_SCRIPT_URL =
-  "https://script.google.com/macros/s/AKfycbwYlnedOOAzVnVunURHR_gf2DJSnYJC1lBx0JSVd-mWyTfirpF2Rz3QoDOiobqkqRClkg/exec";
+  "https://script.google.com/macros/s/AKfycbwiI4LM80w9ItJxI9B23orYhusiqfGWNMCRMnUR_KnujmkfS_xtHOFpID_w9vsMp0wL/exec";
 
 export function getAppsScriptUrls(): string[] {
   const directUrls = [
