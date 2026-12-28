@@ -1370,12 +1370,20 @@ export default function AdminPage() {
                 Manage pricing, timings, users, communications, and reports.
               </p>
             </div>
-            <button
-              onClick={handleLogout}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600/80 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-600 sm:w-auto"
-            >
-              <LogOut size={16} /> Logout
-            </button>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <a
+                href="/admin/operations"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-brand-orange px-4 py-2.5 text-sm font-semibold text-black transition hover:brightness-110 sm:w-auto"
+              >
+                Operations Center
+              </a>
+              <button
+                onClick={handleLogout}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600/80 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-600 sm:w-auto"
+              >
+                <LogOut size={16} /> Logout
+              </button>
+            </div>
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-[1fr_auto_auto_auto]">
