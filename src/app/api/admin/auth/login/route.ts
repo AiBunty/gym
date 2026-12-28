@@ -97,9 +97,11 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const fallbackUsername = process.env.ADMIN_FALLBACK_USERNAME || "admin";
-    const fallbackPassword = process.env.ADMIN_FALLBACK_PASSWORD || "admin123";
+    const fallbackUsername = process.env.ADMIN_FALLBACK_USERNAME;
+    const fallbackPassword = process.env.ADMIN_FALLBACK_PASSWORD;
     const isFallbackAllowed =
+      !!fallbackUsername &&
+      !!fallbackPassword &&
       String(username).trim() === fallbackUsername &&
       String(password) === fallbackPassword;
 

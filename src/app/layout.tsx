@@ -14,8 +14,18 @@ const bebasNeue = Bebas_Neue({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://wanisclublevelup.vercel.app"),
   title: "Wani's Club Level Up",
   description: "Your body can do it. It's your mind you need to convince. Train hard, stay consistent, and Level Up — Nashik's premier fitness community.",
+  openGraph: {
+    title: "Wani's Club Level Up",
+    description: "Nashik's premier fitness community. Train hard, stay consistent, Level Up.",
+    url: "https://wanisclublevelup.vercel.app",
+    siteName: "Wani's Club Level Up",
+    type: "website",
+    images: [{ url: "https://i.ibb.co/QBfngyt/Untitled-design-7.png" }],
+  },
+  twitter: { card: "summary_large_image", title: "Wani's Club Level Up", description: "Nashik's premier fitness community." },
   icons: {
     icon: "https://i.ibb.co/QBfngyt/Untitled-design-7.png",
     apple: "https://i.ibb.co/QBfngyt/Untitled-design-7.png",
