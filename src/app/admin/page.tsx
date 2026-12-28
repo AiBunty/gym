@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
-import { Plus, Trash2, Save, RefreshCw, Mail, BarChart3, Download, LogOut, ToggleLeft, ToggleRight, Eye, EyeOff, Loader2, CheckCircle2, X } from "lucide-react";
+import { Plus, Trash2, Save, RefreshCw, Mail, BarChart3, Download, LogOut, ToggleLeft, ToggleRight, Eye, EyeOff, Loader2, CheckCircle2, X, UserPlus } from "lucide-react";
 
 const defaultData: CmsData = {
   pricingPlans: defaultPlans,
@@ -53,6 +53,9 @@ export default function AdminPage() {
   const [confirmAdminPassword, setConfirmAdminPassword] = useState("");
   const [showAdminKey, setShowAdminKey] = useState(false);
   const [showAdminCredentialsPassword, setShowAdminCredentialsPassword] = useState(false);
+  const [newAdminOtpEmail, setNewAdminOtpEmail] = useState("");
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+  const [addAdminMessage, setAddAdminMessage] = useState("");
   const [showSmtpPassword, setShowSmtpPassword] = useState(false);
 
   const openDatePicker = (input: HTMLInputElement | null) => {
@@ -256,6 +259,39 @@ export default function AdminPage() {
       setStatusMessage("Failed to save admin credentials.");
     } finally {
       setIsSavingCredentials(false);
+    }
+  };
+
+  const addAdminOtpUser = async () => {
+    const email = newAdminOtpEmail.trim().toLowerCase();
+    setAddAdminMessage("");
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      setAddAdminMessage("Enter a valid email address.");
+      return;
+    }
+    if (!token) {
+      setAddAdminMessage("Session expired. Please login again.");
+      return;
+    }
+    setIsAddingAdmin(true);
+    try {
+      const response = await fetch("/api/admin/add-admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, email }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result?.ok) {
+        setAddAdminMessage(result?.message || "Failed to add admin.");
+        return;
+      }
+      setNewAdminOtpEmail("");
+      setAddAdminMessage(result?.message || "Admin added.");
+      setStatusMessage(result?.message || "Admin added.");
+    } catch {
+      setAddAdminMessage("Failed to add admin.");
+    } finally {
+      setIsAddingAdmin(false);
     }
   };
 
@@ -1326,17 +1362,17 @@ export default function AdminPage() {
     <>
     <main className="admin-high-contrast min-h-screen bg-zinc-950 px-4 py-8 text-white sm:px-6 lg:px-8">
       <div className="mx-auto max-w-6xl space-y-8">
-        <header className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
-          <div className="flex items-start justify-between mb-4">
+        <header className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 sm:p-6">
+          <div className="flex flex-col gap-4 mb-4 sm:flex-row sm:items-start sm:justify-between">
             <div>
-              <h1 className="font-display text-3xl uppercase tracking-wide text-brand-orange">Website Control Panel</h1>
+              <h1 className="font-display text-2xl sm:text-3xl uppercase tracking-wide text-brand-orange">Website Control Panel</h1>
               <p className="mt-2 text-sm text-zinc-300">
                 Manage pricing, timings, users, communications, and reports.
               </p>
             </div>
             <button
               onClick={handleLogout}
-              className="inline-flex items-center gap-2 rounded-lg bg-red-600/80 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-600"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600/80 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-600 sm:w-auto"
             >
               <LogOut size={16} /> Logout
             </button>
@@ -1457,6 +1493,36 @@ export default function AdminPage() {
             </button>
           </div>
 
+          <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
+            <p className="text-sm font-semibold text-zinc-200">Admin Users (OTP Login)</p>
+            <p className="mt-1 text-xs text-zinc-400">
+              Add authorized admin emails. These users receive a one-time password by email to sign in.
+            </p>
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row">
+              <input
+                type="email"
+                inputMode="email"
+                autoComplete="off"
+                placeholder="newadmin@example.com"
+                value={newAdminOtpEmail}
+                onChange={(e) => setNewAdminOtpEmail(e.target.value)}
+                className="w-full flex-1 rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+              />
+              <button
+                type="button"
+                onClick={addAdminOtpUser}
+                disabled={isAddingAdmin}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-zinc-100 px-4 py-2.5 text-sm font-semibold text-black transition hover:bg-white disabled:opacity-70 sm:w-auto"
+              >
+                {isAddingAdmin ? <Loader2 size={16} className="animate-spin" /> : <UserPlus size={16} />}
+                {isAddingAdmin ? "Adding..." : "Add Admin"}
+              </button>
+            </div>
+            {addAdminMessage ? (
+              <p className="mt-2 text-xs text-zinc-300">{addAdminMessage}</p>
+            ) : null}
+          </div>
+
           {activeAsyncLabel ? (
             <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-brand-orange/30 bg-brand-orange/10 px-3 py-2 text-sm text-brand-orange animate-pulse">
               <Loader2 size={16} className="animate-spin" /> {activeAsyncLabel}
@@ -1465,7 +1531,7 @@ export default function AdminPage() {
         </header>
 
         {/* Tab Navigation */}
-        <div className="flex gap-2 border-b border-zinc-800 overflow-x-auto pb-2">
+        <div className="sticky top-0 z-20 -mx-4 flex gap-2 overflow-x-auto border-b border-zinc-800 bg-zinc-950/95 px-4 pb-2 backdrop-blur sm:mx-0 sm:px-0">
           <button
             onClick={() => setActiveTab("cms")}
             className={`px-4 py-3 font-semibold text-sm uppercase whitespace-nowrap transition ${
