@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Check, Loader2, Sparkles, X } from "lucide-react";
+import { defaultPackages } from "@/lib/defaultPackages";
 
 type Pkg = {
   package_id: string;
@@ -59,17 +60,23 @@ export default function PlanPurchase({
 
   useEffect(() => {
     let active = true;
+    const applyFilter = (all: Pkg[]) =>
+      all
+        .filter((p) => types.includes(String(p.package_type)) && String(p.active) !== "false")
+        .sort((a, b) => Number(a.final_price) - Number(b.final_price));
+
     fetch("/api/public/packages")
       .then((r) => r.json())
       .then((data) => {
         if (!active) return;
         const all: Pkg[] = Array.isArray(data.packages) ? data.packages : [];
-        const filtered = all
-          .filter((p) => types.includes(String(p.package_type)) && String(p.active) !== "false")
-          .sort((a, b) => Number(a.final_price) - Number(b.final_price));
-        setPackages(filtered);
+        const filtered = applyFilter(all);
+        setPackages(filtered.length > 0 ? filtered : applyFilter(defaultPackages as unknown as Pkg[]));
       })
-      .catch(() => setPackages([]))
+      .catch(() => {
+        if (!active) return;
+        setPackages(applyFilter(defaultPackages as unknown as Pkg[]));
+      })
       .finally(() => active && setLoading(false));
     return () => {
       active = false;
