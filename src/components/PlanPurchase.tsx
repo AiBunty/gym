@@ -45,11 +45,13 @@ export default function PlanPurchase({
   purchaseType,
   highlightId,
   ctaLabel = "Select Plan",
+  variant = "light",
 }: {
   types: string[];
   purchaseType: PurchaseType;
   highlightId?: string;
   ctaLabel?: string;
+  variant?: "light" | "dark";
 }) {
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
@@ -76,7 +78,7 @@ export default function PlanPurchase({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-2 py-12 text-zinc-500">
+      <div className={`flex items-center justify-center gap-2 py-12 ${variant === "dark" ? "text-zinc-400" : "text-zinc-500"}`}>
         <Loader2 className="animate-spin" size={18} /> Loading plans...
       </div>
     );
@@ -84,11 +86,13 @@ export default function PlanPurchase({
 
   if (packages.length === 0) {
     return (
-      <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-8 text-center text-zinc-600">
+      <div className={`rounded-2xl border p-8 text-center ${variant === "dark" ? "border-zinc-800 bg-zinc-900/40 text-zinc-400" : "border-zinc-200 bg-zinc-50 text-zinc-600"}`}>
         Plans are being updated. Please check back shortly or contact us on WhatsApp.
       </div>
     );
   }
+
+  const dark = variant === "dark";
 
   return (
     <>
@@ -101,50 +105,54 @@ export default function PlanPurchase({
               key={p.package_id}
               className={`flex flex-col rounded-3xl border p-6 transition ${
                 featured
-                  ? "border-[#FF6500] bg-white shadow-[0_10px_40px_rgba(255,101,0,0.18)]"
-                  : "border-zinc-200 bg-white shadow-sm hover:shadow-md"
+                  ? dark
+                    ? "border-[#ff7d00] bg-zinc-900 shadow-[0_0_24px_rgba(255,125,0,0.22)]"
+                    : "border-[#FF6500] bg-white shadow-[0_10px_40px_rgba(255,101,0,0.18)]"
+                  : dark
+                    ? "border-zinc-800 bg-zinc-900/30 hover:border-[#ff7d00]/60"
+                    : "border-zinc-200 bg-white shadow-sm hover:shadow-md"
               }`}
             >
               {featured && (
-                <span className="mb-3 inline-flex w-fit items-center gap-1 rounded-full bg-[#FF6500] px-3 py-1 text-xs font-bold uppercase tracking-wide text-white">
+                <span className="mb-3 inline-flex w-fit items-center gap-1 rounded-full bg-brand-orange px-3 py-1 text-xs font-bold uppercase tracking-wide text-black">
                   <Sparkles size={12} /> Best Value
                 </span>
               )}
-              <h3 className="text-lg font-extrabold text-black">{p.package_name}</h3>
-              <p className="mt-1 text-sm text-zinc-500">{durationLabel(p)}</p>
+              <h3 className={`text-lg font-extrabold ${dark ? "text-white" : "text-black"}`}>{p.package_name}</h3>
+              <p className={`mt-1 text-sm ${dark ? "text-zinc-400" : "text-zinc-500"}`}>{durationLabel(p)}</p>
 
               <div className="mt-4 flex items-end gap-2">
-                <span className="text-4xl font-black tracking-tight text-black">{inr(Number(p.final_price))}</span>
+                <span className={`text-4xl font-black tracking-tight ${dark ? "text-brand-orange" : "text-black"}`}>{inr(Number(p.final_price))}</span>
                 {Number(p.regular_price) > Number(p.final_price) && (
-                  <span className="pb-1 text-sm text-zinc-400 line-through">{inr(Number(p.regular_price))}</span>
+                  <span className={`pb-1 text-sm line-through ${dark ? "text-zinc-500" : "text-zinc-400"}`}>{inr(Number(p.regular_price))}</span>
                 )}
               </div>
 
               {String(p.duration_unit) === "month" && (
-                <p className="mt-1 text-sm font-semibold text-[#FF6500]">
+                <p className={`mt-1 text-sm font-semibold ${dark ? "text-brand-orange" : "text-[#FF6500]"}`}>
                   Effective {inr(effectiveMonthly(p))}/month
                 </p>
               )}
 
-              <ul className="mt-4 space-y-2 text-sm text-zinc-700">
+              <ul className={`mt-4 space-y-2 text-sm ${dark ? "text-zinc-300" : "text-zinc-700"}`}>
                 {Number(p.total_shakes) > 0 && (
                   <li className="flex items-center gap-2">
-                    <Check size={16} className="text-[#FF6500]" /> {Number(p.total_shakes)} shakes included
+                    <Check size={16} className="text-brand-orange" /> {Number(p.total_shakes)} shakes included
                   </li>
                 )}
                 {Number(p.shake_validity) > 0 && (
                   <li className="flex items-center gap-2">
-                    <Check size={16} className="text-[#FF6500]" /> Valid for {Number(p.shake_validity)} days
+                    <Check size={16} className="text-brand-orange" /> Valid for {Number(p.shake_validity)} days
                   </li>
                 )}
                 {discount > 0 && (
                   <li className="flex items-center gap-2">
-                    <Check size={16} className="text-[#FF6500]" /> You save {inr(discount)}
+                    <Check size={16} className="text-brand-orange" /> You save {inr(discount)}
                   </li>
                 )}
                 {purchaseType === "workout" && (
                   <li className="flex items-center gap-2">
-                    <Check size={16} className="text-[#FF6500]" /> Advance payment · period-based membership
+                    <Check size={16} className="text-brand-orange" /> Advance payment · period-based membership
                   </li>
                 )}
               </ul>
@@ -153,8 +161,10 @@ export default function PlanPurchase({
                 onClick={() => setSelected(p)}
                 className={`mt-6 w-full rounded-xl px-4 py-3 text-sm font-bold transition ${
                   featured
-                    ? "bg-[#FF6500] text-white hover:bg-[#e55b00]"
-                    : "bg-black text-white hover:bg-zinc-800"
+                    ? "bg-brand-orange text-black hover:brightness-110"
+                    : dark
+                      ? "bg-zinc-800 text-white hover:bg-zinc-700"
+                      : "bg-black text-white hover:bg-zinc-800"
                 }`}
               >
                 {ctaLabel}

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import FaqChatSection from "./FaqChat";
 import TrialOfferFormModal from "@/components/TrialOfferFormModal";
+import PlanPurchase from "@/components/PlanPurchase";
 import {
   defaultBatchTimings,
   defaultFeaturedEvent,
@@ -124,6 +125,8 @@ export default function Home() {
     { label: "PT", href: "#pt" },
     { label: "LAP", href: "#lap" },
     { label: "Fees", href: "#fees" },
+    { label: "Shakes", href: "#nutrition" },
+    { label: "Combos", href: "#combos" },
     { label: "Chat", href: "#chat" },
     { label: "Location", href: "#location" },
   ];
@@ -641,6 +644,54 @@ export default function Home() {
               </motion.div>
             ))}
           </div>
+        </motion.section>
+
+        {/* ── Protein Shake Plans ── */}
+        <motion.section
+          id="nutrition"
+          variants={reveal}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.6, ease: "easeOut" }}
+          className="py-10"
+        >
+          <h2 className="text-center font-display text-3xl uppercase tracking-wide text-white md:text-4xl">
+            🥤 Protein Shake <span className="text-brand-orange">Plans</span>
+          </h2>
+          <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-zinc-400 sm:text-base">
+            Protein-rich nutrition shakes and nutrition guidance to support your fitness goals. Buy independently, with or without a workout membership.
+          </p>
+          <div className="mt-8">
+            <PlanPurchase types={["nutrition"]} purchaseType="nutrition" ctaLabel="Buy Shake Package" variant="dark" />
+          </div>
+          <p className="mt-4 text-center text-xs text-zinc-500">
+            <a href="/nutrition" className="text-brand-orange underline">Explore Nutrition Plans</a>
+          </p>
+        </motion.section>
+
+        {/* ── Fitness + Nutrition Combos ── */}
+        <motion.section
+          id="combos"
+          variants={reveal}
+          initial="hidden"
+          whileInView="visible"
+          viewport={{ once: true, amount: 0.15 }}
+          transition={{ duration: 0.6, ease: "easeOut" }}
+          className="py-10"
+        >
+          <h2 className="text-center font-display text-3xl uppercase tracking-wide text-white md:text-4xl">
+            💪 Fitness + Nutrition <span className="text-brand-orange">Combos</span>
+          </h2>
+          <p className="mx-auto mt-3 max-w-2xl text-center text-sm text-zinc-400 sm:text-base">
+            Combine professional studio group workouts with nutrition shakes and unlock exclusive membership savings.
+          </p>
+          <div className="mt-8">
+            <PlanPurchase types={["combo"]} purchaseType="combo" highlightId="COMBO_Q90" ctaLabel="Select Combo" variant="dark" />
+          </div>
+          <p className="mt-4 text-center text-xs text-zinc-500">
+            <a href="/combo-plans" className="text-brand-orange underline">Explore Combo Offers</a>
+          </p>
         </motion.section>
 
         {/* ── LAP Program Registration ── */}
