@@ -175,6 +175,46 @@ function doPost(e) {
       return jsonResponse_(getMemberDashboard_(body.memberId));
     }
 
+    if (action === "publishPolicy") {
+      return jsonResponse_(publishPolicy_(body.policyType, body.content, body.publishedBy));
+    }
+    if (action === "getPublishedPolicy") {
+      return jsonResponse_(getPublishedPolicy_(body.policyType));
+    }
+    if (action === "policyVersionHistory") {
+      return jsonResponse_(policyVersionHistory_(body.policyType));
+    }
+    if (action === "acceptPolicy") {
+      return jsonResponse_(acceptPolicy_(body || {}));
+    }
+    if (action === "savePackage") {
+      return jsonResponse_(savePackage_(body.package || body, body.actorEmail));
+    }
+    if (action === "listPackagesAdmin") {
+      return jsonResponse_(listPackagesAdmin_());
+    }
+    if (action === "computeLateFee") {
+      return jsonResponse_(computeLateFee_(body.dueDate, body.asOfDate));
+    }
+    if (action === "queueNotification") {
+      return jsonResponse_(queueNotification_(body || {}));
+    }
+    if (action === "listEmailQueue") {
+      return jsonResponse_(listEmailQueue_());
+    }
+    if (action === "listMembers") {
+      return jsonResponse_(listMembers_());
+    }
+    if (action === "getAuditLogs") {
+      return jsonResponse_(getAuditLogs_());
+    }
+    if (action === "getDashboardSummary") {
+      return jsonResponse_(getDashboardSummary_(body.asOfDate));
+    }
+    if (action === "getReports") {
+      return jsonResponse_(getReports_(body.type));
+    }
+
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
       return jsonResponse_({ ok: true, message: "Admin credentials saved." });
@@ -1572,6 +1612,7 @@ function ensureDatabaseMigrated2027_() {
 
   seedDefaultSettings2027_();
   seedPackagesMaster2027_();
+  ensureSupportSheets_();
 }
 
 function seedDefaultSettings2027_() {
@@ -2525,4 +2566,259 @@ function getMemberDashboard_(memberId) {
     combos: memberCombos,
     payments: memberPayments,
   };
+}
+
+// ==================== RULES / POLICY VERSIONS ====================
+var POLICY_VERSIONS_SHEET_NAME = "Policy_Versions";
+var STAFF_SHEET_NAME = "Staff";
+
+function ensureSupportSheets_() {
+  getOrCreateSheet_(POLICY_VERSIONS_SHEET_NAME, ["version_id", "policy_type", "version", "content_json", "published_at", "published_by", "active"]);
+  getOrCreateSheet_(STAFF_SHEET_NAME, ["staff_id", "email", "name", "role", "active"]);
+  const staffSheet = getOrCreateSheet_(STAFF_SHEET_NAME, ["staff_id", "email", "name", "role", "active"]);
+  if (staffSheet.getLastRow() < 2) {
+    staffSheet.appendRow(["STF-00001", "sayaliwani97@gmail.com", "Sayali Wani", "SuperAdministrator", "true"]);
+  }
+}
+
+function getStaffByEmail_(email) {
+  const norm = normalizeEmail_(email);
+  const t = getTable_(STAFF_SHEET_NAME);
+  for (var i = 0; i < t.rows.length; i++) {
+    if (normalizeEmail_(t.rows[i][colIndex_(t.headers, "email")]) === norm) return rowToObj_(t.headers, t.rows[i]);
+  }
+  return null;
+}
+
+function publishPolicy_(policyType, content, publishedBy) {
+  ensureSupportSheets_();
+  if (!policyType) return { ok: false, message: "Policy type is required." };
+  const sheet = getOrCreateSheet_(POLICY_VERSIONS_SHEET_NAME, ["version_id", "policy_type", "version", "content_json", "published_at", "published_by", "active"]);
+  const t = getTable_(POLICY_VERSIONS_SHEET_NAME);
+  let maxVersion = 0;
+  for (var i = 0; i < t.rows.length; i++) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (String(obj.policy_type) === String(policyType)) {
+      maxVersion = Math.max(maxVersion, Number(obj.version || 0));
+      if (String(obj.active) === "true") sheet.getRange(i + 2, colIndex_(t.headers, "active") + 1).setValue("false");
+    }
+  }
+  const version = maxVersion + 1;
+  const versionId = nextSequentialId_(sheet, 1, "POL-", 6);
+  sheet.appendRow([versionId, String(policyType), version, typeof content === "string" ? content : JSON.stringify(content), istNow_(), publishedBy || "admin", "true"]);
+  appendAuditLog_(publishedBy || "admin", "admin", "PUBLISH_POLICY", "Policy", policyType, maxVersion, version, "");
+  return { ok: true, version: version, versionId: versionId };
+}
+
+function getPublishedPolicy_(policyType) {
+  ensureSupportSheets_();
+  const t = getTable_(POLICY_VERSIONS_SHEET_NAME);
+  for (var i = t.rows.length - 1; i >= 0; i--) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (String(obj.policy_type) === String(policyType) && String(obj.active) === "true") return { ok: true, policy: obj };
+  }
+  return { ok: false, message: "No published policy found." };
+}
+
+function policyVersionHistory_(policyType) {
+  const t = getTable_(POLICY_VERSIONS_SHEET_NAME);
+  const out = [];
+  for (var i = 0; i < t.rows.length; i++) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (!policyType || String(obj.policy_type) === String(policyType)) out.push(obj);
+  }
+  return { ok: true, history: out };
+}
+
+function acceptPolicy_(payload) {
+  if (!payload.memberId || !payload.policyType) return { ok: false, message: "Member and policy type are required." };
+  let version = payload.policyVersion;
+  if (!version) {
+    const pub = getPublishedPolicy_(payload.policyType);
+    version = pub.ok ? pub.policy.version : 1;
+  }
+  const sheet = getOrCreateSheet_(POLICY_ACCEPTANCE_SHEET_NAME, ["acceptance_id", "member_id", "policy_type", "policy_version", "accepted_at"]);
+  const id = nextSequentialId_(sheet, 1, "ACC-", 7);
+  sheet.appendRow([id, payload.memberId, payload.policyType, version, istNow_()]);
+  return { ok: true, acceptanceId: id, policyVersion: version };
+}
+
+// ==================== PACKAGE MANAGEMENT ====================
+function validatePackageForSave_(p) {
+  if (!p.package_id) return "package_id is required.";
+  if (!String(p.package_name || "").trim()) return "package_name is required.";
+  const reg = Number(p.regular_price || 0);
+  const fin = Number(p.final_price || 0);
+  if (fin < 0 || reg < 0) return "Prices cannot be negative.";
+  if (fin > reg) return "final_price cannot exceed regular_price.";
+  if (p.package_type === "combo") {
+    const wa = Number(p.workout_amount || 0);
+    const na = Number(p.nutrition_amount || 0);
+    if (Math.abs((wa + na) - fin) > 0.01) return "Combo validation failed: workout_amount + nutrition_amount must equal final_price.";
+    if (String(p.package_type) === "combo" && /personal|online/i.test(String(p.package_id))) return "Personal/online packages cannot be combos.";
+  }
+  return "";
+}
+
+function savePackage_(pkg, actorEmail) {
+  ensureDatabaseMigrated2027_();
+  const err = validatePackageForSave_(pkg);
+  if (err) return { ok: false, message: err };
+  const sheet = getOrCreateSheet_(PACKAGES_SHEET_NAME, ["package_id", "package_name", "package_type", "duration_value", "duration_unit", "total_shakes", "shake_validity", "regular_price", "final_price", "workout_amount", "nutrition_amount", "discount", "effective_from", "active", "display_order", "featured"]);
+  const t = getTable_(PACKAGES_SHEET_NAME);
+  const row = [
+    pkg.package_id, pkg.package_name, pkg.package_type, Number(pkg.duration_value || 0), pkg.duration_unit || "day",
+    Number(pkg.total_shakes || 0), Number(pkg.shake_validity || 0), Number(pkg.regular_price || 0), Number(pkg.final_price || 0),
+    Number(pkg.workout_amount || 0), Number(pkg.nutrition_amount || 0), Number(pkg.discount || 0),
+    pkg.effective_from || ymdNowIst_(), pkg.active === false ? "false" : (String(pkg.active) === "false" ? "false" : "true"),
+    Number(pkg.display_order || 0), pkg.featured === true || String(pkg.featured) === "true" ? "true" : "false",
+  ];
+  const i = findRowByField_(t, "package_id", pkg.package_id);
+  if (i === -1) {
+    sheet.appendRow(row);
+  } else {
+    sheet.getRange(i + 2, 1, 1, row.length).setValues([row]);
+  }
+  appendAuditLog_(actorEmail || "admin", "admin", "SAVE_PACKAGE", "Package", pkg.package_id, i === -1 ? "" : "existing", "updated", "");
+  return { ok: true, message: "Package saved. Existing purchases keep their pricing snapshot." };
+}
+
+function listPackagesAdmin_() {
+  ensureDatabaseMigrated2027_();
+  return { ok: true, packages: getAllPackages_() };
+}
+
+// ==================== LATE FEES ====================
+function getSettingNumber_(key, fallback) {
+  const t = getTable_(SETTINGS_SHEET_NAME);
+  const i = findRowByField_(t, "setting_key", key);
+  if (i === -1) return fallback;
+  const val = Number(t.rows[i][colIndex_(t.headers, "setting_value")]);
+  return isNaN(val) ? fallback : val;
+}
+
+function computeLateFee_(dueDateYmd, asOfYmd) {
+  const due = parseYmd_(dueDateYmd);
+  const asOf = parseYmd_(asOfYmd || ymdNowIst_());
+  const days = Math.floor((asOf.getTime() - due.getTime()) / (24 * 60 * 60 * 1000));
+  const grace = getSettingNumber_("late_fee_grace_days", 5);
+  const fee6to10 = getSettingNumber_("late_fee_day6_to_10", 200);
+  const fee11plus = getSettingNumber_("late_fee_day11_plus", 500);
+  let fee = 0;
+  if (days > grace + 5) fee = fee11plus;       // day 11 onwards (grace=5 => >=11)
+  else if (days > grace) fee = fee6to10;       // days 6-10
+  return { ok: true, daysOverdue: Math.max(days, 0), lateFee: fee };
+}
+
+// ==================== NOTIFICATIONS ====================
+function queueNotification_(payload) {
+  const testMode = (function () {
+    const t = getTable_(SETTINGS_SHEET_NAME);
+    const i = findRowByField_(t, "setting_key", "notification_test_mode");
+    if (i === -1) return true;
+    return String(t.rows[i][colIndex_(t.headers, "setting_value")]).toLowerCase() !== "false";
+  })();
+
+  const idemKey = String(payload.idempotencyKey || "");
+  if (idemKey) {
+    const existing = findIdempotentResult_("notif:" + idemKey);
+    if (existing) return { ok: true, duplicate: true };
+  }
+
+  const sheet = getOrCreateSheet_(EMAIL_QUEUE_SHEET_NAME, ["queue_id", "member_id", "recipient_email", "template_id", "related_entity_id", "payload", "scheduled_at", "status", "retry_count", "idempotency_key"]);
+  const queueId = nextSequentialId_(sheet, 1, "QUE-", 7);
+  const recipient = normalizeEmail_(payload.recipientEmail);
+  let status = "QUEUED";
+  if (testMode) status = "TEST_SUPPRESSED";
+  else if (recipient) {
+    try {
+      MailApp.sendEmail({ to: recipient, subject: String(payload.subject || "Wani's Club Level Up"), body: String(payload.body || "") });
+      status = "SENT";
+      const logSheet = getOrCreateSheet_(EMAIL_LOGS_SHEET_NAME, ["email_id", "queue_id", "recipient_email", "template_name", "sent_at", "delivery_status", "error_message", "related_entity_id"]);
+      logSheet.appendRow([nextSequentialId_(logSheet, 1, "EML-", 7), queueId, recipient, payload.templateName || "", istNow_(), "SENT", "", payload.relatedEntityId || ""]);
+    } catch (e) { status = "FAILED"; }
+  }
+  sheet.appendRow([queueId, payload.memberId || "", recipient, payload.templateName || "", payload.relatedEntityId || "", JSON.stringify(payload.payload || {}), istNow_(), status, 0, idemKey]);
+  if (idemKey) saveIdempotentResult_("notif:" + idemKey, { queueId: queueId });
+  return { ok: true, queueId: queueId, status: status };
+}
+
+function listEmailQueue_() {
+  const t = getTable_(EMAIL_QUEUE_SHEET_NAME);
+  return { ok: true, queue: t.rows.map(function (r) { return rowToObj_(t.headers, r); }) };
+}
+
+// ==================== MEMBERS / REPORTS / DASHBOARD ====================
+function listMembers_() {
+  const t = getTable_(MEMBERS_SHEET_NAME);
+  return { ok: true, members: t.rows.map(function (r) { return rowToObj_(t.headers, r); }) };
+}
+
+function getAuditLogs_() {
+  const t = getTable_(AUDIT_LOGS_SHEET_NAME);
+  return { ok: true, logs: t.rows.map(function (r) { return rowToObj_(t.headers, r); }) };
+}
+
+function getDashboardSummary_(asOfYmd) {
+  const today = asOfYmd || ymdNowIst_();
+  const members = getTable_(MEMBERS_SHEET_NAME);
+  const wm = getTable_(WORKOUT_MEMBERSHIPS_SHEET_NAME);
+  const ns = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+  const tx = getTable_(SHAKE_TRANSACTIONS_SHEET_NAME);
+
+  const objs = function (t) { return t.rows.map(function (r) { return rowToObj_(t.headers, r); }); };
+  const wmList = objs(wm);
+  const nsList = objs(ns);
+  const txList = objs(tx);
+
+  const activeWm = wmList.filter(function (m) { return ["Active", "Expiring Soon"].indexOf(String(m.membership_status)) !== -1; });
+  const activeNs = nsList.filter(function (s) { return String(s.subscription_status) === "Active" || String(s.subscription_status) === "Low Balance"; });
+
+  let totalShakesSold = 0, totalConsumed = 0, totalRemaining = 0;
+  nsList.forEach(function (s) {
+    totalShakesSold += Number(s.total_shakes || 0);
+    totalConsumed += Number(s.consumed_shakes || 0);
+    totalRemaining += Number(s.remaining_shakes || 0);
+  });
+
+  let servedToday = 0;
+  txList.forEach(function (x) {
+    if (String(x.transaction_type) === "REDEEM" && String(x.transaction_date) === today) servedToday += Number(x.quantity || 0);
+  });
+
+  let workoutRevenue = 0, nutritionRevenue = 0;
+  wmList.forEach(function (m) { if (String(m.payment_status) === "Paid") workoutRevenue += Number(m.final_fee || 0); });
+  nsList.forEach(function (s) { if (String(s.payment_status) === "Paid") nutritionRevenue += Number(s.amount || 0); });
+
+  const expiringWorkout = activeWm.filter(function (m) { return String(m.expiry_date) >= today && String(m.expiry_date) <= formatYmd_(addDays_(parseYmd_(today), 7)); }).length;
+  const expiringNutrition = activeNs.filter(function (s) { return String(s.expiry_date) >= today && String(s.expiry_date) <= formatYmd_(addDays_(parseYmd_(today), 7)); }).length;
+
+  const uniqueMemberIds = {};
+  activeWm.forEach(function (m) { uniqueMemberIds[String(m.member_id)] = true; });
+  activeNs.forEach(function (s) { uniqueMemberIds[String(s.member_id)] = true; });
+
+  return {
+    ok: true,
+    asOf: today,
+    totalActiveMembers: Object.keys(uniqueMemberIds).length,
+    activeWorkoutMemberships: activeWm.length,
+    activeShakeSubscriptions: activeNs.length,
+    totalShakesSold: totalShakesSold,
+    totalShakesConsumed: totalConsumed,
+    totalRemainingShakes: totalRemaining,
+    shakesServedToday: servedToday,
+    expiringWorkoutMemberships: expiringWorkout,
+    expiringShakeSubscriptions: expiringNutrition,
+    workoutRevenue: workoutRevenue,
+    nutritionRevenue: nutritionRevenue,
+    totalRevenue: workoutRevenue + nutritionRevenue,
+  };
+}
+
+function getReports_(type) {
+  const t = type === "nutrition" ? getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME)
+    : type === "workout" ? getTable_(WORKOUT_MEMBERSHIPS_SHEET_NAME)
+    : type === "combo" ? getTable_(COMBO_SUBSCRIPTIONS_SHEET_NAME)
+    : getTable_(PAYMENTS_SHEET_NAME);
+  return { ok: true, type: type || "payments", rows: t.rows.map(function (r) { return rowToObj_(t.headers, r); }) };
 }
