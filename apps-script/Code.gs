@@ -73,6 +73,12 @@ function doPost(e) {
       return jsonResponse_(result);
     }
 
+    if (action === "addAdminUser") {
+      const email = String((body && body.email) || params.email || "").trim().toLowerCase();
+      const result = addAdminUser_(email);
+      return jsonResponse_(result);
+    }
+
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
       return jsonResponse_({ ok: true, message: "Admin credentials saved." });
@@ -1407,4 +1413,17 @@ function verifyAdminOtp_(email, otp) {
     return { ok: true, message: "OTP verified." };
   }
   return { ok: false, message: "Invalid or expired OTP." };
+}
+function addAdminUser_(email) {
+  if (!email) return { ok: false, message: "Email required." };
+  ensureAdminUsersInitialized_();
+  const sheet = getOrCreateSheet_(ADMIN_USERS_SHEET_NAME, ["email"]);
+  const rows = sheet.getRange(2, 1, Math.max(sheet.getLastRow() - 1, 1), 1).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0] || "").trim().toLowerCase() === email) {
+      return { ok: true, message: "Admin already exists." };
+    }
+  }
+  sheet.appendRow([email]);
+  return { ok: true, message: "Admin added." };
 }
