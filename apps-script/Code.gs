@@ -9,6 +9,29 @@ var LAP_REGISTRATIONS_SHEET_NAME = "LAP Registrations";
 var LAP_PLANS_SHEET_NAME = "LAP Plans";
 var PERSONAL_TRAINING_SHEET_NAME = "Personal Training";
 
+// 2027 module sheet names (non-destructive additions)
+var SETTINGS_SHEET_NAME = "Settings";
+var MEMBERS_SHEET_NAME = "Members";
+var PACKAGES_SHEET_NAME = "Packages";
+var WORKOUT_MEMBERSHIPS_SHEET_NAME = "Workout_Memberships";
+var NUTRITION_SUBSCRIPTIONS_SHEET_NAME = "Nutrition_Subscriptions";
+var COMBO_SUBSCRIPTIONS_SHEET_NAME = "Combo_Subscriptions";
+var SHAKE_REQUESTS_SHEET_NAME = "Shake_Requests";
+var SHAKE_TRANSACTIONS_SHEET_NAME = "Shake_Transactions";
+var PAYMENTS_SHEET_NAME = "Payments";
+var INVOICES_SHEET_NAME = "Invoices";
+var INVOICE_ITEMS_SHEET_NAME = "Invoice_Items";
+var ACCOUNTING_LEDGER_SHEET_NAME = "Accounting_Ledger";
+var ACCOUNTS_MASTER_SHEET_NAME = "Accounts_Master";
+var EXPENSES_SHEET_NAME = "Expenses";
+var EMAIL_TEMPLATES_SHEET_NAME = "Email_Templates";
+var EMAIL_QUEUE_SHEET_NAME = "Email_Queue";
+var EMAIL_LOGS_SHEET_NAME = "Email_Logs";
+var AUTH_OTP_SHEET_NAME = "Auth_OTP";
+var USER_SESSIONS_SHEET_NAME = "User_Sessions";
+var POLICY_ACCEPTANCE_SHEET_NAME = "Policy_Acceptance";
+var AUDIT_LOGS_SHEET_NAME = "Audit_Logs";
+
 function doGet(e) {
   try {
     ensureCoreSheetsInitialized_();
@@ -77,6 +100,11 @@ function doPost(e) {
       const email = String((body && body.email) || params.email || "").trim().toLowerCase();
       const result = addAdminUser_(email);
       return jsonResponse_(result);
+    }
+
+    if (action === "migrate2027") {
+      ensureDatabaseMigrated2027_();
+      return jsonResponse_({ ok: true, message: "2027 database migration complete." });
     }
 
     if (action === "setAdminCredentials") {
@@ -1426,4 +1454,122 @@ function addAdminUser_(email) {
   }
   sheet.appendRow([email]);
   return { ok: true, message: "Admin added." };
+}
+
+// ==================== 2027 MODULE SCHEMA + PRICING MASTER ====================
+// Non-destructive migration: creates missing sheets/headers, never deletes data.
+function ensureDatabaseMigrated2027_() {
+  const schemas = {
+    [SETTINGS_SHEET_NAME]: ["setting_key", "setting_value", "description", "updated_at", "updated_by"],
+    [MEMBERS_SHEET_NAME]: ["member_id", "full_name", "mobile", "email", "joining_date", "fitness_goal", "member_status", "digital_portal_enabled", "email_verified", "email_notifications_enabled", "created_at", "updated_at"],
+    [PACKAGES_SHEET_NAME]: ["package_id", "package_name", "package_type", "duration_value", "duration_unit", "total_shakes", "shake_validity", "regular_price", "final_price", "workout_amount", "nutrition_amount", "discount", "effective_from", "active", "display_order", "featured"],
+    [WORKOUT_MEMBERSHIPS_SHEET_NAME]: ["membership_id", "member_id", "package_id", "combo_id", "start_date", "expiry_date", "original_fee", "discount", "final_fee", "payment_status", "membership_status", "pricing_snapshot", "created_at"],
+    [NUTRITION_SUBSCRIPTIONS_SHEET_NAME]: ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"],
+    [COMBO_SUBSCRIPTIONS_SHEET_NAME]: ["combo_id", "member_id", "package_id", "workout_membership_id", "nutrition_subscription_id", "regular_workout_amount", "workout_discount", "final_workout_amount", "nutrition_amount", "final_combo_amount", "payment_id", "created_at"],
+    [SHAKE_REQUESTS_SHEET_NAME]: ["request_id", "member_id", "subscription_id", "requested_quantity", "requested_at", "request_status", "request_source", "approved_by", "approved_at", "rejection_reason", "rejected_at", "transaction_id", "idempotency_key"],
+    [SHAKE_TRANSACTIONS_SHEET_NAME]: ["transaction_id", "request_id", "member_id", "subscription_id", "transaction_type", "quantity", "previous_balance", "updated_balance", "transaction_date", "transaction_time", "approved_by", "reversal_reference", "reversal_reason"],
+    [PAYMENTS_SHEET_NAME]: ["payment_id", "member_id", "invoice_id", "purchase_type", "purchase_reference", "amount_due", "amount_paid", "payment_method", "payment_reference", "payment_date", "payment_status", "recorded_by", "created_at"],
+    [INVOICES_SHEET_NAME]: ["invoice_id", "invoice_number", "member_id", "invoice_date", "due_date", "subtotal", "discount", "late_fee", "tax", "total_amount", "paid_amount", "outstanding_amount", "invoice_status", "receipt_url"],
+    [INVOICE_ITEMS_SHEET_NAME]: ["item_id", "invoice_id", "item_description", "income_category", "quantity", "unit_price", "discount", "net_amount"],
+    [ACCOUNTING_LEDGER_SHEET_NAME]: ["ledger_id", "transaction_date", "transaction_type", "transaction_reference", "account_code", "category", "description", "debit", "credit", "payment_method", "member_id", "recorded_by", "created_at"],
+    [ACCOUNTS_MASTER_SHEET_NAME]: ["account_code", "account_name", "account_type", "opening_balance", "active"],
+    [EXPENSES_SHEET_NAME]: ["expense_id", "expense_date", "expense_category", "vendor_name", "description", "amount", "payment_method", "payment_reference", "receipt_attachment_url", "recorded_by", "status"],
+    [EMAIL_TEMPLATES_SHEET_NAME]: ["template_id", "template_name", "subject", "html_body", "plain_text_body", "enabled", "updated_at"],
+    [EMAIL_QUEUE_SHEET_NAME]: ["queue_id", "member_id", "recipient_email", "template_id", "related_entity_id", "payload", "scheduled_at", "status", "retry_count", "idempotency_key"],
+    [EMAIL_LOGS_SHEET_NAME]: ["email_id", "queue_id", "recipient_email", "template_name", "sent_at", "delivery_status", "error_message", "related_entity_id"],
+    [AUTH_OTP_SHEET_NAME]: ["otp_request_id", "member_id", "email", "otp_hash", "created_at", "expires_at", "failed_attempts", "used_at", "status"],
+    [USER_SESSIONS_SHEET_NAME]: ["session_id", "member_id", "session_token_hash", "created_at", "expires_at", "last_activity", "revoked_at", "status"],
+    [POLICY_ACCEPTANCE_SHEET_NAME]: ["acceptance_id", "member_id", "policy_type", "policy_version", "accepted_at"],
+    [AUDIT_LOGS_SHEET_NAME]: ["audit_id", "actor_id", "actor_role", "action", "entity_type", "entity_id", "previous_value", "new_value", "reason", "created_at"],
+  };
+
+  const ss = getSpreadsheet_();
+  Object.keys(schemas).forEach(function (name) {
+    const headers = schemas[name];
+    let sheet = ss.getSheetByName(name);
+    if (!sheet) {
+      sheet = ss.insertSheet(name);
+    }
+    if (sheet.getLastRow() === 0) {
+      sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    } else {
+      // Ensure any missing headers are appended to the right without disturbing existing data.
+      const existing = sheet.getRange(1, 1, 1, Math.max(sheet.getLastColumn(), 1)).getValues()[0].map(String);
+      const missing = headers.filter(function (h) { return existing.indexOf(h) === -1; });
+      if (missing.length > 0) {
+        sheet.getRange(1, existing.length + 1, 1, missing.length).setValues([missing]);
+      }
+    }
+  });
+
+  seedDefaultSettings2027_();
+  seedPackagesMaster2027_();
+}
+
+function seedDefaultSettings2027_() {
+  const sheet = getOrCreateSheet_(SETTINGS_SHEET_NAME, ["setting_key", "setting_value", "description", "updated_at", "updated_by"]);
+  const existing = sheet.getLastRow() >= 2
+    ? sheet.getRange(2, 1, sheet.getLastRow() - 1, 1).getValues().map(function (r) { return String(r[0] || ""); })
+    : [];
+  const defaults = [
+    ["timezone", "Asia/Kolkata", "Business timezone"],
+    ["currency", "INR", "Currency code"],
+    ["late_fee_grace_days", "5", "Days before late fee applies"],
+    ["late_fee_day6_to_10", "200", "Late fee from day 6 to 10"],
+    ["late_fee_day11_plus", "500", "Late fee from day 11 onwards"],
+    ["member_portal_enabled", "false", "Enable optional member portal"],
+    ["member_self_activation_enabled", "false", "Allow members to self-activate portal"],
+    ["digital_shake_requests_enabled", "false", "Allow member-initiated shake requests"],
+    ["physical_shake_cards_enabled", "true", "Allow printable physical shake cards"],
+    ["email_otp_enabled", "false", "Enable passwordless email OTP for members"],
+    ["notification_test_mode", "true", "When true, suppress real customer notifications"],
+  ];
+  const now = new Date();
+  defaults.forEach(function (row) {
+    if (existing.indexOf(row[0]) === -1) {
+      sheet.appendRow([row[0], row[1], row[2], now, "system"]);
+    }
+  });
+}
+
+function getPackagesMaster2027_() {
+  const defaultDate = "2027-01-01";
+  return [
+    // Studio Group Training
+    { id: "ST_15D", name: "15 Days Studio Group", type: "studio_group", dv: 15, du: "day", shakes: 0, sv: 0, reg: 2000, fin: 2000, wa: 2000, na: 0, disc: 0, order: 10, featured: false },
+    { id: "ST_M", name: "Monthly Studio Group", type: "studio_group", dv: 1, du: "month", shakes: 0, sv: 0, reg: 3000, fin: 3000, wa: 3000, na: 0, disc: 0, order: 11, featured: false },
+    { id: "ST_Q", name: "Quarterly Studio Group", type: "studio_group", dv: 3, du: "month", shakes: 0, sv: 0, reg: 9000, fin: 7500, wa: 7500, na: 0, disc: 1500, order: 12, featured: false },
+    { id: "ST_H", name: "Half-Yearly Studio Group", type: "studio_group", dv: 6, du: "month", shakes: 0, sv: 0, reg: 18000, fin: 14000, wa: 14000, na: 0, disc: 4000, order: 13, featured: true },
+    // Online Group Training
+    { id: "ON_M", name: "Monthly Online Group", type: "online_group", dv: 1, du: "month", shakes: 0, sv: 0, reg: 2500, fin: 2500, wa: 2500, na: 0, disc: 0, order: 20, featured: false },
+    { id: "ON_Q", name: "Quarterly Online Group", type: "online_group", dv: 3, du: "month", shakes: 0, sv: 0, reg: 7500, fin: 6000, wa: 6000, na: 0, disc: 1500, order: 21, featured: false },
+    { id: "ON_H", name: "Half-Yearly Online Group", type: "online_group", dv: 6, du: "month", shakes: 0, sv: 0, reg: 15000, fin: 10000, wa: 10000, na: 0, disc: 5000, order: 22, featured: true },
+    // Personal Training (fixed price, excluded from combos)
+    { id: "PT_STUDIO", name: "Studio Personal Training", type: "studio_personal", dv: 1, du: "month", shakes: 0, sv: 0, reg: 10000, fin: 10000, wa: 10000, na: 0, disc: 0, order: 30, featured: false },
+    { id: "PT_ONLINE", name: "Online Personal Training", type: "online_personal", dv: 1, du: "month", shakes: 0, sv: 0, reg: 7500, fin: 7500, wa: 7500, na: 0, disc: 0, order: 31, featured: false },
+    // Protein Shake Subscriptions
+    { id: "SH_1", name: "Single Shake", type: "nutrition", dv: 1, du: "day", shakes: 1, sv: 1, reg: 300, fin: 300, wa: 0, na: 300, disc: 0, order: 40, featured: false },
+    { id: "SH_25", name: "25 Shakes", type: "nutrition", dv: 35, du: "day", shakes: 25, sv: 35, reg: 7500, fin: 6500, wa: 0, na: 6500, disc: 1000, order: 41, featured: false },
+    { id: "SH_30", name: "30 Shakes", type: "nutrition", dv: 40, du: "day", shakes: 30, sv: 40, reg: 9000, fin: 7500, wa: 0, na: 7500, disc: 1500, order: 42, featured: true },
+    // Fitness + Nutrition Combos (Studio Group only)
+    { id: "COMBO_M25", name: "1 Month Workout + 25 Shakes", type: "combo", dv: 1, du: "month", shakes: 25, sv: 35, reg: 9500, fin: 9000, wa: 2500, na: 6500, disc: 500, order: 50, featured: false },
+    { id: "COMBO_M30", name: "1 Month Workout + 30 Shakes", type: "combo", dv: 1, du: "month", shakes: 30, sv: 40, reg: 10500, fin: 9500, wa: 2000, na: 7500, disc: 1000, order: 51, featured: false },
+    { id: "COMBO_Q75", name: "3 Month Workout + 75 Shakes", type: "combo", dv: 3, du: "month", shakes: 75, sv: 90, reg: 27000, fin: 25000, wa: 5500, na: 19500, disc: 2000, order: 52, featured: false },
+    { id: "COMBO_Q90", name: "3 Month Workout + 90 Shakes", type: "combo", dv: 3, du: "month", shakes: 90, sv: 90, reg: 30000, fin: 27500, wa: 5000, na: 22500, disc: 2500, order: 53, featured: true },
+  ].map(function (p) {
+    return [p.id, p.name, p.type, p.dv, p.du, p.shakes, p.sv, p.reg, p.fin, p.wa, p.na, p.disc, defaultDate, "true", p.order, p.featured ? "true" : "false"];
+  });
+}
+
+function seedPackagesMaster2027_() {
+  const sheet = getOrCreateSheet_(PACKAGES_SHEET_NAME, ["package_id", "package_name", "package_type", "duration_value", "duration_unit", "total_shakes", "shake_validity", "regular_price", "final_price", "workout_amount", "nutrition_amount", "discount", "effective_from", "active", "display_order", "featured"]);
+  if (sheet.getLastRow() >= 2) return; // Never overwrite existing pricing configuration.
+  const rows = getPackagesMaster2027_();
+  sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
+}
+
+// Run this manually once from the Apps Script editor to apply the 2027 migration.
+function run2027Setup() {
+  ensureDatabaseMigrated2027_();
+  return "2027 database migration complete.";
 }
