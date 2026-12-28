@@ -1749,111 +1749,13 @@ export default function AdminPage() {
         </section>
 
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
-          <div className="flex items-center justify-between gap-3">
-            <h2 className="font-display text-2xl uppercase tracking-wide">Pricing Plans</h2>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => saveCms("pricingPlans")}
-                disabled={isSaving || !hasUnsavedSection("pricingPlans")}
-                className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-3 py-2 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
-              >
-                {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {isSaving ? "Saving..." : "Save Plans"}
-              </button>
-              <button
-                type="button"
-                onClick={addPlan}
-                className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold transition hover:bg-zinc-700"
-              >
-                <Plus size={16} /> Add Plan
-              </button>
-            </div>
-          </div>
-          {hasUnsavedSection("pricingPlans") ? <p className="mt-2 text-xs text-amber-300">Unsaved changes in Pricing Plans.</p> : null}
-
-          <div className="mt-4 space-y-4">
-            {cmsData.pricingPlans.map((plan, index) => (
-              <article key={`plan-${index}`} className="rounded-2xl border border-zinc-800 bg-black/40 p-4">
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <input
-                    value={plan.name}
-                    onChange={(e) => updatePlan(index, { name: e.target.value })}
-                    placeholder="Plan Name"
-                    className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
-                  />
-                  <input
-                    value={plan.price}
-                    onChange={(e) => updatePlan(index, { price: e.target.value })}
-                    placeholder="Price"
-                    className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
-                  />
-                  <input
-                    value={plan.attendance}
-                    onChange={(e) => updatePlan(index, { attendance: e.target.value })}
-                    placeholder="Attendance Type"
-                    className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
-                  />
-                  <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-300">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(plan.highlight)}
-                      onChange={(e) => updatePlan(index, { highlight: e.target.checked })}
-                    />
-                    Highlight
-                  </label>
-                </div>
-
-                <div className="mt-3 flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => togglePlanLive(index)}
-                    className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-bold ${
-                      plan.inactive ? "bg-zinc-700 text-zinc-300" : "bg-emerald-500/20 text-emerald-300"
-                    }`}
-                  >
-                    {plan.inactive ? <ToggleLeft size={14} /> : <ToggleRight size={14} />} {plan.inactive ? "Off" : "Live"}
-                  </button>
-                </div>
-
-                <div className="mt-3 space-y-2">
-                  {plan.features.map((feature, featureIndex) => (
-                    <div key={`${index}-${featureIndex}`} className="flex items-center gap-2">
-                      <input
-                        value={feature}
-                        onChange={(e) => updateFeature(index, featureIndex, e.target.value)}
-                        className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeFeature(index, featureIndex)}
-                        className="rounded-xl bg-zinc-800 p-2 text-zinc-300 transition hover:bg-zinc-700"
-                        aria-label="Remove feature"
-                      >
-                        <Trash2 size={16} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => addFeature(index)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-3 py-2 text-sm font-semibold transition hover:bg-zinc-700"
-                  >
-                    <Plus size={14} /> Add Feature
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => removePlan(index)}
-                    className="inline-flex items-center gap-2 rounded-xl bg-red-600/80 px-3 py-2 text-sm font-semibold text-white transition hover:bg-red-600"
-                  >
-                    <Trash2 size={14} /> Remove Plan
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+          <h2 className="font-display text-2xl uppercase tracking-wide">Pricing Plans</h2>
+          <p className="mt-2 text-sm text-zinc-300">
+            Membership, shake and combo pricing is now managed from the central <span className="font-semibold text-white">Packages</span> sheet.
+          </p>
+          <a href="/admin/operations" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-orange px-4 py-2.5 text-sm font-bold text-black transition hover:brightness-110">
+            Open Operations Center → Packages
+          </a>
         </section>
 
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
@@ -2043,7 +1945,7 @@ export default function AdminPage() {
           </div>
           {hasUnsavedSection("personalTraining") ? <p className="mt-2 text-xs text-amber-300">Unsaved changes in Personal Training.</p> : null}
           <p className="mt-2 text-xs text-zinc-400">
-            Configure the Personal Training card content shown on homepage and lead form defaults.
+            Configure the Personal Training card content shown on homepage. Personal training plans and prices come from the central Packages sheet.
           </p>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -2063,20 +1965,10 @@ export default function AdminPage() {
               />
               PT Card Enabled
             </label>
-            <input
-              value={cmsData.personalTraining.price}
-              onChange={(e) =>
-                setCmsData((prev) => ({
-                  ...prev,
-                  personalTraining: {
-                    ...prev.personalTraining,
-                    price: e.target.value,
-                  },
-                }))
-              }
-              placeholder="Price (e.g. 8000)"
-              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
-            />
+            <div className="rounded-xl border border-brand-orange/40 bg-brand-orange/10 px-3 py-2.5 text-xs text-brand-orange">
+              PT prices are managed in the central Packages sheet.{" "}
+              <a href="/admin/operations" className="font-bold underline">Edit Packages</a>
+            </div>
           </div>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">

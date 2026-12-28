@@ -901,7 +901,6 @@ export default function Home() {
                   {personalTraining.title}
                 </h2>
                 <p className="mt-3 text-sm text-zinc-300 sm:text-base">{personalTraining.description}</p>
-                <p className="mt-4 text-3xl font-bold text-brand-orange">Rs {personalTraining.price}</p>
 
                 <ul className="mt-5 space-y-2 text-sm text-zinc-200">
                   {personalTraining.features.map((feature) => (
@@ -911,15 +910,14 @@ export default function Home() {
                     </li>
                   ))}
                 </ul>
-
-                <button
-                  type="button"
-                  onClick={() => setShowPtRegistration(true)}
-                  className="mt-6 w-full rounded-xl bg-brand-orange px-4 py-3 font-bold text-black transition hover:brightness-110"
-                >
-                  {personalTraining.ctaText || "Book Personal Training"}
-                </button>
               </div>
+            </div>
+
+            <div className="border-t border-white/10 p-6 sm:p-8">
+              <h3 className="mb-4 text-center font-display text-2xl uppercase tracking-wide text-white">
+                Personal Training <span className="text-brand-orange">Plans</span>
+              </h3>
+              <PlanPurchase types={["studio_personal", "online_personal"]} purchaseType="workout" ctaLabel="Join Now" variant="dark" />
             </div>
           </motion.section>
         ) : null}
@@ -1716,7 +1714,7 @@ function PersonalTrainingModal({ open, personalTraining, onClose }: PersonalTrai
       formType: "personal_training",
       data: {
         planName: personalTraining.title,
-        planPrice: personalTraining.price,
+        planPrice: "As per current packages",
         name: formData.name,
         email: formData.email,
         phone: formData.phone,
@@ -1727,7 +1725,7 @@ function PersonalTrainingModal({ open, personalTraining, onClose }: PersonalTrai
     });
 
     const msg = encodeURIComponent(
-      `Hi Coach Sayali! 👋\n\nI want to enroll in ${personalTraining.title} (Rs ${personalTraining.price}).\n\nName: ${formData.name}\nEmail: ${formData.email}\nPhone: ${formData.phone}\nPreferred Slot: ${formData.preferredSlot}\nGoal: ${formData.goal || "Not specified"}\nNotes: ${formData.notes || "None"}\n\nPlease share next steps and payment details.`
+      `Hi Coach Sayali! 👋\n\nI want to enroll in ${personalTraining.title}.\n\nName: ${formData.name}\nEmail: ${formData.email}\nPhone: ${formData.phone}\nPreferred Slot: ${formData.preferredSlot}\nGoal: ${formData.goal || "Not specified"}\nNotes: ${formData.notes || "None"}\n\nPlease share next steps and payment details.`
     );
 
     window.open(`https://wa.me/919158243377?text=${msg}`, "_blank");
@@ -1750,7 +1748,7 @@ function PersonalTrainingModal({ open, personalTraining, onClose }: PersonalTrai
             <h3 className="mt-1 text-xl font-bold text-white">
               {personalTraining.title}
               <br />
-              <span className="text-brand-orange">Rs {personalTraining.price}</span>
+              <span className="text-brand-orange">Plans &amp; pricing in the Personal Training packages</span>
             </h3>
           </div>
           <button

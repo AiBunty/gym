@@ -172,7 +172,7 @@ function buildPersonalTrainingAnswer(personalTraining: PersonalTraining): string
   const features = (personalTraining.features || []).filter(Boolean);
   const featureLines = features.length > 0 ? `\n\n✅ PT includes:\n${features.map((item) => `• ${item}`).join("\n")}` : "";
 
-  return `Absolutely! 💪 ${personalTraining.title} is available.\n\n💰 Current PT fee: ₹${personalTraining.price}${featureLines}\n\n📲 To book PT, contact Coach Sayali directly: 9158243377`;
+  return `Absolutely! 💪 ${personalTraining.title} is available.\n\n💰 Studio PT: ₹10,000 / month · Online PT: ₹7,500 / month${featureLines}\n\n📲 To book PT, contact Coach Sayali directly: 9158243377`;
 }
 
 function findAnswer(query: string, dynamicAnswers: DynamicAnswerBundle): string {
