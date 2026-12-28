@@ -3,6 +3,8 @@ var CMS_SHEET_NAME = "CMS";
 var SUBMISSIONS_SHEET_NAME = "Submissions";
 var TRIAL_USERS_SHEET_NAME = "Trial Users";
 var ADMIN_CREDS_SHEET_NAME = "Admin Credentials";
+var ADMIN_USERS_SHEET_NAME = "Admin Users";
+var ADMIN_OTPS_SHEET_NAME = "Admin OTPs";
 var LAP_REGISTRATIONS_SHEET_NAME = "LAP Registrations";
 var LAP_PLANS_SHEET_NAME = "LAP Plans";
 var PERSONAL_TRAINING_SHEET_NAME = "Personal Training";
@@ -11,6 +13,8 @@ function doGet(e) {
   try {
     ensureCoreSheetsInitialized_();
     ensureAdminCredentialsInitialized_();
+    ensureAdminUsersInitialized_();
+    ensureAdminOtpsInitialized_();
     syncRequestedDefaultAdminCredentials_();
     const data = getCmsData_();
     return jsonResponse_({ ok: true, ...data });
@@ -26,6 +30,8 @@ function doPost(e) {
   try {
     ensureCoreSheetsInitialized_();
     ensureAdminCredentialsInitialized_();
+    ensureAdminUsersInitialized_();
+    ensureAdminOtpsInitialized_();
     syncRequestedDefaultAdminCredentials_();
     const body = parseJsonBody_(e);
     const params = (e && e.parameter) ? e.parameter : {};
@@ -54,6 +60,17 @@ function doPost(e) {
         return jsonResponse_({ ok: false, message: "Invalid credentials" });
       }
       return jsonResponse_({ ok: true, message: "Valid credentials" });
+    }
+
+    if (action === "requestAdminOtp") {
+      const result = requestAdminOtp_(username);
+      return jsonResponse_(result);
+    }
+
+    if (action === "verifyAdminOtp") {
+      const otp = String((body && body.otp) || params.otp || "");
+      const result = verifyAdminOtp_(username, otp);
+      return jsonResponse_(result);
     }
 
     if (action === "setAdminCredentials") {
@@ -1327,4 +1344,67 @@ function toggleBatchTimingStatus_(batchType, timingIndex) {
   cmsData.batchTimings.inactiveTimings[batchType][key] = !cmsData.batchTimings.inactiveTimings[batchType][key];
   
   saveCmsData_(cmsData);
+}
+// ==================== ADMIN OTP ====================
+function ensureAdminUsersInitialized_() {
+  const sheet = getOrCreateSheet_(ADMIN_USERS_SHEET_NAME, ["email"]);
+  if (sheet.getLastRow() >= 2) return;
+  const defaults = ["sayaliwani97@gmail.com", "parin11@gmail.com"];
+  defaults.forEach(function (e) { sheet.appendRow([e]); });
+}
+
+function ensureAdminOtpsInitialized_() {
+  getOrCreateSheet_(ADMIN_OTPS_SHEET_NAME, ["email", "otp_hash", "salt", "expires_at", "used"]);
+}
+
+function generateOtp_() {
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function requestAdminOtp_(email) {
+  ensureAdminUsersInitialized_();
+  ensureAdminOtpsInitialized_();
+  const normalized = String(email || "").trim().toLowerCase();
+  const usersSheet = getOrCreateSheet_(ADMIN_USERS_SHEET_NAME, ["email"]);
+  const rows = usersSheet.getRange(2, 1, Math.max(usersSheet.getLastRow() - 1, 1), 1).getValues();
+  let allowed = false;
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0] || "").trim().toLowerCase() === normalized) { allowed = true; break; }
+  }
+  if (!allowed) return { ok: false, message: "Email not authorized for admin access." };
+
+  const otp = generateOtp_();
+  const salt = generateSalt_();
+  const hash = createSecureHash_(otp, salt);
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
+  const otpSheet = getOrCreateSheet_(ADMIN_OTPS_SHEET_NAME, ["email", "otp_hash", "salt", "expires_at", "used"]);
+  otpSheet.appendRow([normalized, hash, salt, expiresAt, "false"]);
+
+  MailApp.sendEmail({
+    to: normalized,
+    subject: "Admin Login OTP - Wani's Club Level Up",
+    body: "Your one-time password is: " + otp + "\nIt expires in 5 minutes.",
+  });
+
+  return { ok: true, message: "OTP sent to " + normalized };
+}
+
+function verifyAdminOtp_(email, otp) {
+  ensureAdminOtpsInitialized_();
+  const normalized = String(email || "").trim().toLowerCase();
+  const sheet = getOrCreateSheet_(ADMIN_OTPS_SHEET_NAME, ["email", "otp_hash", "salt", "expires_at", "used"]);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return { ok: false, message: "No OTP requested." };
+  const rows = sheet.getRange(2, 1, lastRow - 1, 5).getValues();
+  for (var i = rows.length - 1; i >= 0; i--) {
+    if (String(rows[i][0] || "").trim().toLowerCase() !== normalized) continue;
+    if (String(rows[i][4]) === "true") continue;
+    const expiresAt = new Date(rows[i][3]);
+    if (expiresAt < new Date()) continue;
+    const hash = createSecureHash_(String(otp || ""), String(rows[i][2]));
+    if (hash !== String(rows[i][1])) continue;
+    sheet.getRange(i + 2, 5).setValue("true");
+    return { ok: true, message: "OTP verified." };
+  }
+  return { ok: false, message: "Invalid or expired OTP." };
 }
