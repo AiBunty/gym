@@ -107,6 +107,23 @@ function doPost(e) {
       return jsonResponse_({ ok: true, message: "2027 database migration complete." });
     }
 
+    if (action === "getPackages") {
+      ensureDatabaseMigrated2027_();
+      return jsonResponse_({ ok: true, packages: getAllPackages_() });
+    }
+
+    if (action === "createWorkoutPurchase") {
+      return jsonResponse_(createWorkoutPurchase_(body || {}));
+    }
+
+    if (action === "createNutritionPurchase") {
+      return jsonResponse_(createNutritionPurchase_(body || {}));
+    }
+
+    if (action === "createComboPurchase") {
+      return jsonResponse_(createComboPurchase_(body || {}));
+    }
+
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
       return jsonResponse_({ ok: true, message: "Admin credentials saved." });
@@ -1572,4 +1589,401 @@ function seedPackagesMaster2027_() {
 function run2027Setup() {
   ensureDatabaseMigrated2027_();
   return "2027 database migration complete.";
+}
+
+// ==================== 2027 PURCHASE SERVICE ====================
+var IDEMPOTENCY_SHEET_NAME = "Idempotency_Keys";
+
+function istNow_() {
+  return Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+}
+
+function ymdNowIst_() {
+  return Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy-MM-dd");
+}
+
+function parseYmd_(s) {
+  const str = String(s || "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(str);
+  if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(str);
+  return isNaN(d.getTime()) ? new Date() : d;
+}
+
+function formatYmd_(d) {
+  return Utilities.formatDate(d, "Asia/Kolkata", "yyyy-MM-dd");
+}
+
+function addDays_(d, days) {
+  const out = new Date(d.getTime());
+  out.setDate(out.getDate() + days);
+  return out;
+}
+
+function addMonthsClamped_(d, months) {
+  const y = d.getFullYear();
+  const m = d.getMonth() + months;
+  const day = d.getDate();
+  const lastDay = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(day, lastDay));
+}
+
+function computeWorkoutExpiryYmd_(startYmd, durationValue, durationUnit) {
+  const start = parseYmd_(startYmd);
+  const dv = Number(durationValue) || 1;
+  if (String(durationUnit) === "day") {
+    return formatYmd_(addDays_(start, dv - 1));
+  }
+  const end = addMonthsClamped_(start, dv);
+  return formatYmd_(addDays_(end, -1));
+}
+
+function computeNutritionExpiryYmd_(startYmd, pkg) {
+  const start = parseYmd_(startYmd);
+  const validity = Number(pkg.shake_validity) || 0;
+  const dv = Number(pkg.duration_value) || 0;
+  if (pkg.package_type === "combo" && dv >= 3 && String(pkg.duration_unit) === "month") {
+    return formatYmd_(addDays_(addMonthsClamped_(start, dv), -1));
+  }
+  const days = validity > 0 ? validity : Math.max(dv, 1);
+  return formatYmd_(addDays_(start, days - 1));
+}
+
+function padNumber_(n, width) {
+  let s = String(n);
+  while (s.length < width) s = "0" + s;
+  return s;
+}
+
+function nextSequentialId_(sheet, idColumnIndex, prefix, width) {
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+  if (lastRow >= 2) {
+    const values = sheet.getRange(2, idColumnIndex, lastRow - 1, 1).getValues();
+    for (var i = 0; i < values.length; i++) {
+      const val = String(values[i][0] || "");
+      const match = /(\d+)$/.exec(val);
+      if (match) {
+        const n = Number(match[1]);
+        if (n > maxNum) maxNum = n;
+      }
+    }
+  }
+  return prefix + padNumber_(maxNum + 1, width);
+}
+
+function getPackageById_(packageId) {
+  const sheet = getOrCreateSheet_(PACKAGES_SHEET_NAME, ["package_id", "package_name", "package_type", "duration_value", "duration_unit", "total_shakes", "shake_validity", "regular_price", "final_price", "workout_amount", "nutrition_amount", "discount", "effective_from", "active", "display_order", "featured"]);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  const rows = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    const obj = {};
+    for (var c = 0; c < headers.length; c++) obj[headers[c]] = rows[i][c];
+    if (String(obj.package_id) === String(packageId)) return obj;
+  }
+  return null;
+}
+
+function getAllPackages_() {
+  const sheet = getOrCreateSheet_(PACKAGES_SHEET_NAME, ["package_id", "package_name", "package_type", "duration_value", "duration_unit", "total_shakes", "shake_validity", "regular_price", "final_price", "workout_amount", "nutrition_amount", "discount", "effective_from", "active", "display_order", "featured"]);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return [];
+  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+  const rows = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  return rows.map(function (row) {
+    const obj = {};
+    for (var c = 0; c < headers.length; c++) obj[headers[c]] = row[c];
+    return obj;
+  });
+}
+
+function normalizeEmail_(v) { return String(v || "").trim().toLowerCase(); }
+function normalizeMobile_(v) { return String(v || "").replace(/[^\d]/g, ""); }
+
+function upsertMember_(payload) {
+  ensureDatabaseMigrated2027_();
+  const sheet = getOrCreateSheet_(MEMBERS_SHEET_NAME, ["member_id", "full_name", "mobile", "email", "joining_date", "fitness_goal", "member_status", "digital_portal_enabled", "email_verified", "email_notifications_enabled", "created_at", "updated_at"]);
+  const fullName = String(payload.fullName || payload.name || "").trim();
+  const email = normalizeEmail_(payload.email);
+  const mobile = normalizeMobile_(payload.mobile || payload.phone);
+  const goal = String(payload.fitnessGoal || payload.goal || "General Fitness").trim();
+  const now = istNow_();
+  const today = ymdNowIst_();
+
+  if (!fullName) throw new Error("Member name is required.");
+  if (!email && !mobile) throw new Error("Member email or mobile is required.");
+
+  const lastRow = sheet.getLastRow();
+  if (lastRow >= 2) {
+    const rows = sheet.getRange(2, 1, lastRow - 1, 12).getValues();
+    for (var i = 0; i < rows.length; i++) {
+      const rowEmail = normalizeEmail_(rows[i][3]);
+      const rowMobile = normalizeMobile_(rows[i][2]);
+      const match = (email && rowEmail === email) || (mobile && rowMobile === mobile);
+      if (match) {
+        const memberId = String(rows[i][0]);
+        // Non-destructive refresh of basic profile fields.
+        sheet.getRange(i + 2, 2).setValue(fullName || rows[i][1]);
+        if (goal) sheet.getRange(i + 2, 6).setValue(goal);
+        sheet.getRange(i + 2, 12).setValue(now);
+        return { memberId: memberId, created: false };
+      }
+    }
+  }
+
+  const memberId = nextSequentialId_(sheet, 1, "LU-MEM-", 5);
+  sheet.appendRow([memberId, fullName, mobile, email, today, goal, "Active", "false", "false", "true", now, now]);
+  return { memberId: memberId, created: true };
+}
+
+function pricingSnapshotJson_(pkg) {
+  return JSON.stringify({
+    package_id: pkg.package_id,
+    package_name: pkg.package_name,
+    package_type: pkg.package_type,
+    duration_value: Number(pkg.duration_value),
+    duration_unit: pkg.duration_unit,
+    total_shakes: Number(pkg.total_shakes),
+    shake_validity: Number(pkg.shake_validity),
+    regular_price: Number(pkg.regular_price),
+    final_price: Number(pkg.final_price),
+    workout_amount: Number(pkg.workout_amount),
+    nutrition_amount: Number(pkg.nutrition_amount),
+    discount: Number(pkg.discount),
+    snapshot_at: istNow_(),
+  });
+}
+
+function nextCardNumber_() {
+  const sheet = getOrCreateSheet_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"]);
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+  if (lastRow >= 2) {
+    const values = sheet.getRange(2, 5, lastRow - 1, 1).getValues();
+    for (var i = 0; i < values.length; i++) {
+      const match = /(\d+)$/.exec(String(values[i][0] || ""));
+      if (match) { const n = Number(match[1]); if (n > maxNum) maxNum = n; }
+    }
+  }
+  const year = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy");
+  return "LU-SHK-" + year + "-" + padNumber_(maxNum + 1, 6);
+}
+
+function nextInvoiceNumber_() {
+  const sheet = getOrCreateSheet_(INVOICES_SHEET_NAME, ["invoice_id", "invoice_number", "member_id", "invoice_date", "due_date", "subtotal", "discount", "late_fee", "tax", "total_amount", "paid_amount", "outstanding_amount", "invoice_status", "receipt_url"]);
+  const lastRow = sheet.getLastRow();
+  let maxNum = 0;
+  if (lastRow >= 2) {
+    const values = sheet.getRange(2, 2, lastRow - 1, 1).getValues();
+    for (var i = 0; i < values.length; i++) {
+      const match = /(\d+)$/.exec(String(values[i][0] || ""));
+      if (match) { const n = Number(match[1]); if (n > maxNum) maxNum = n; }
+    }
+  }
+  const year = Utilities.formatDate(new Date(), "Asia/Kolkata", "yyyy");
+  return "LU-INV-" + year + "-" + padNumber_(maxNum + 1, 6);
+}
+
+function findIdempotentResult_(key) {
+  if (!key) return null;
+  const sheet = getOrCreateSheet_(IDEMPOTENCY_SHEET_NAME, ["idempotency_key", "result_json", "created_at"]);
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return null;
+  const rows = sheet.getRange(2, 1, lastRow - 1, 2).getValues();
+  for (var i = 0; i < rows.length; i++) {
+    if (String(rows[i][0]) === String(key)) {
+      try { return JSON.parse(String(rows[i][1])); } catch (e) { return null; }
+    }
+  }
+  return null;
+}
+
+function saveIdempotentResult_(key, result) {
+  if (!key) return;
+  const sheet = getOrCreateSheet_(IDEMPOTENCY_SHEET_NAME, ["idempotency_key", "result_json", "created_at"]);
+  sheet.appendRow([String(key), JSON.stringify(result), istNow_()]);
+}
+
+function createInvoiceWithItems_(memberId, items, discountAmount, totalAmount) {
+  const invoicesSheet = getOrCreateSheet_(INVOICES_SHEET_NAME, ["invoice_id", "invoice_number", "member_id", "invoice_date", "due_date", "subtotal", "discount", "late_fee", "tax", "total_amount", "paid_amount", "outstanding_amount", "invoice_status", "receipt_url"]);
+  const itemsSheet = getOrCreateSheet_(INVOICE_ITEMS_SHEET_NAME, ["item_id", "invoice_id", "item_description", "income_category", "quantity", "unit_price", "discount", "net_amount"]);
+  const invoiceId = nextSequentialId_(invoicesSheet, 1, "INV-", 6);
+  const invoiceNumber = nextInvoiceNumber_();
+  const today = ymdNowIst_();
+  const subtotal = items.reduce(function (s, it) { return s + Number(it.unitPrice || 0) * Number(it.quantity || 1); }, 0);
+  const discount = Number(discountAmount) || 0;
+  const total = Number(totalAmount);
+  invoicesSheet.appendRow([invoiceId, invoiceNumber, memberId, today, today, subtotal, discount, 0, 0, total, 0, total, "Pending", ""]);
+
+  let maxItem = itemsSheet.getLastRow() >= 2 ? itemsSheet.getLastRow() - 1 : 0;
+  items.forEach(function (it) {
+    maxItem += 1;
+    const itemId = "ITM-" + padNumber_(maxItem, 6);
+    itemsSheet.appendRow([itemId, invoiceId, it.description, it.category, it.quantity || 1, Number(it.unitPrice || 0), Number(it.discount || 0), Number(it.netAmount != null ? it.netAmount : (Number(it.unitPrice || 0) * Number(it.quantity || 1) - Number(it.discount || 0)))]);
+  });
+
+  return { invoiceId: invoiceId, invoiceNumber: invoiceNumber, totalAmount: total };
+}
+
+function createWorkoutMembershipRecord_(memberId, pkg, startYmd, comboId) {
+  const sheet = getOrCreateSheet_(WORKOUT_MEMBERSHIPS_SHEET_NAME, ["membership_id", "member_id", "package_id", "combo_id", "start_date", "expiry_date", "original_fee", "discount", "final_fee", "payment_status", "membership_status", "pricing_snapshot", "created_at"]);
+  const membershipId = nextSequentialId_(sheet, 1, "LU-WM-", 6);
+  const expiryYmd = computeWorkoutExpiryYmd_(startYmd, pkg.duration_value, pkg.duration_unit);
+  const originalFee = Number(pkg.regular_price || pkg.final_price || 0);
+  const finalFee = Number(pkg.final_price || 0);
+  const discount = Number(pkg.discount || Math.max(originalFee - finalFee, 0));
+  sheet.appendRow([membershipId, memberId, pkg.package_id, comboId || "", startYmd, expiryYmd, originalFee, discount, finalFee, "Pending", "Pending Payment", pricingSnapshotJson_(pkg), istNow_()]);
+  return { membershipId: membershipId, startDate: startYmd, expiryDate: expiryYmd, finalFee: finalFee };
+}
+
+function createNutritionSubscriptionRecord_(memberId, pkg, startYmd, comboId) {
+  const sheet = getOrCreateSheet_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"]);
+  const subscriptionId = nextSequentialId_(sheet, 1, "LU-NS-", 6);
+  const cardNumber = nextCardNumber_();
+  const expiryYmd = computeNutritionExpiryYmd_(startYmd, pkg);
+  const totalShakes = Number(pkg.total_shakes || 0);
+  const amount = Number(pkg.nutrition_amount != null && Number(pkg.nutrition_amount) > 0 ? pkg.nutrition_amount : pkg.final_price || 0);
+  sheet.appendRow([subscriptionId, memberId, pkg.package_id, comboId || "", cardNumber, "DIGITAL", startYmd, expiryYmd, totalShakes, 0, totalShakes, amount, "Pending", "Pending Payment", istNow_()]);
+  return { subscriptionId: subscriptionId, cardNumber: cardNumber, startDate: startYmd, expiryDate: expiryYmd, totalShakes: totalShakes, amount: amount };
+}
+
+function createWorkoutPurchase_(payload) {
+  ensureDatabaseMigrated2027_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const pkg = getPackageById_(payload.packageId || payload.package_id);
+    if (!pkg) return { ok: false, message: "Package not found." };
+    if (["combo", "nutrition"].indexOf(String(pkg.package_type)) !== -1) return { ok: false, message: "Selected package is not a workout membership." };
+
+    const member = upsertMember_(payload.member || payload);
+    const startYmd = String(payload.startDate || ymdNowIst_());
+    const membership = createWorkoutMembershipRecord_(member.memberId, pkg, startYmd, "");
+    const invoice = createInvoiceWithItems_(member.memberId, [
+      { description: pkg.package_name, category: "Workout", quantity: 1, unitPrice: Number(pkg.regular_price || pkg.final_price), discount: Number(pkg.discount || 0), netAmount: Number(pkg.final_price) },
+    ], Number(pkg.discount || 0), Number(pkg.final_price));
+
+    const result = { memberId: member.memberId, membershipId: membership.membershipId, startDate: membership.startDate, expiryDate: membership.expiryDate, amount: membership.finalFee, invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber };
+    saveIdempotentResult_(idemKey, result);
+    return Object.assign({ ok: true }, result);
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function createNutritionPurchase_(payload) {
+  ensureDatabaseMigrated2027_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const pkg = getPackageById_(payload.packageId || payload.package_id);
+    if (!pkg) return { ok: false, message: "Package not found." };
+    if (String(pkg.package_type) !== "nutrition") return { ok: false, message: "Selected package is not a nutrition package." };
+
+    const member = upsertMember_(payload.member || payload);
+    const startYmd = String(payload.startDate || ymdNowIst_());
+    const sub = createNutritionSubscriptionRecord_(member.memberId, pkg, startYmd, "");
+    const invoice = createInvoiceWithItems_(member.memberId, [
+      { description: pkg.package_name, category: "Nutrition", quantity: 1, unitPrice: Number(pkg.regular_price || pkg.final_price), discount: Number(pkg.discount || 0), netAmount: Number(pkg.final_price) },
+    ], Number(pkg.discount || 0), Number(pkg.final_price));
+
+    const result = { memberId: member.memberId, subscriptionId: sub.subscriptionId, cardNumber: sub.cardNumber, startDate: sub.startDate, expiryDate: sub.expiryDate, totalShakes: sub.totalShakes, amount: sub.amount, invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber };
+    saveIdempotentResult_(idemKey, result);
+    return Object.assign({ ok: true }, result);
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function createComboPurchase_(payload) {
+  ensureDatabaseMigrated2027_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const pkg = getPackageById_(payload.packageId || payload.package_id);
+    if (!pkg) return { ok: false, message: "Package not found." };
+    if (String(pkg.package_type) !== "combo") return { ok: false, message: "Selected package is not a combo package." };
+
+    const member = upsertMember_(payload.member || payload);
+    const startYmd = String(payload.startDate || ymdNowIst_());
+
+    const combosSheet = getOrCreateSheet_(COMBO_SUBSCRIPTIONS_SHEET_NAME, ["combo_id", "member_id", "package_id", "workout_membership_id", "nutrition_subscription_id", "regular_workout_amount", "workout_discount", "final_workout_amount", "nutrition_amount", "final_combo_amount", "payment_id", "created_at"]);
+    const comboId = nextSequentialId_(combosSheet, 1, "LU-CMB-", 6);
+
+    // Build component packages so each component stores its own pricing snapshot.
+    const workoutPkg = {
+      package_id: pkg.package_id + "-WORKOUT",
+      package_name: pkg.package_name + " (Workout)",
+      package_type: "combo_workout",
+      duration_value: pkg.duration_value,
+      duration_unit: pkg.duration_unit,
+      total_shakes: 0,
+      shake_validity: 0,
+      regular_price: Number(pkg.workout_amount) + Number(pkg.discount), // effective workout + discount allocated to workout
+      final_price: Number(pkg.workout_amount),
+      workout_amount: Number(pkg.workout_amount),
+      nutrition_amount: 0,
+      discount: Number(pkg.discount),
+    };
+    const nutritionPkg = {
+      package_id: pkg.package_id + "-SHAKE",
+      package_name: pkg.package_name + " (Shakes)",
+      package_type: "combo_nutrition",
+      duration_value: pkg.duration_value,
+      duration_unit: pkg.duration_unit,
+      total_shakes: pkg.total_shakes,
+      shake_validity: pkg.shake_validity,
+      regular_price: Number(pkg.nutrition_amount),
+      final_price: Number(pkg.nutrition_amount),
+      workout_amount: 0,
+      nutrition_amount: Number(pkg.nutrition_amount),
+      discount: 0,
+    };
+
+    const membership = createWorkoutMembershipRecord_(member.memberId, workoutPkg, startYmd, comboId);
+    const sub = createNutritionSubscriptionRecord_(member.memberId, nutritionPkg, startYmd, comboId);
+
+    combosSheet.appendRow([
+      comboId, member.memberId, pkg.package_id, membership.membershipId, sub.subscriptionId,
+      Number(pkg.workout_amount) + Number(pkg.discount), Number(pkg.discount), Number(pkg.workout_amount),
+      Number(pkg.nutrition_amount), Number(pkg.final_price), "", istNow_(),
+    ]);
+
+    // Consolidated invoice with separate workout and nutrition line items.
+    const invoice = createInvoiceWithItems_(member.memberId, [
+      { description: pkg.package_name + " - Workout", category: "Workout", quantity: 1, unitPrice: Number(pkg.workout_amount) + Number(pkg.discount), discount: Number(pkg.discount), netAmount: Number(pkg.workout_amount) },
+      { description: pkg.package_name + " - Nutrition", category: "Nutrition", quantity: 1, unitPrice: Number(pkg.nutrition_amount), discount: 0, netAmount: Number(pkg.nutrition_amount) },
+    ], Number(pkg.discount || 0), Number(pkg.final_price));
+
+    const result = {
+      memberId: member.memberId, comboId: comboId, membershipId: membership.membershipId, subscriptionId: sub.subscriptionId,
+      cardNumber: sub.cardNumber, startDate: startYmd, workoutExpiryDate: membership.expiryDate,
+      nutritionExpiryDate: sub.expiryDate, totalShakes: sub.totalShakes, comboAmount: Number(pkg.final_price),
+      invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber,
+    };
+    saveIdempotentResult_(idemKey, result);
+    return Object.assign({ ok: true }, result);
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
 }
