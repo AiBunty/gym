@@ -124,6 +124,57 @@ function doPost(e) {
       return jsonResponse_(createComboPurchase_(body || {}));
     }
 
+    if (action === "createShakeRequest") {
+      return jsonResponse_(createShakeRequest_(body || {}));
+    }
+
+    if (action === "cancelShakeRequest") {
+      return jsonResponse_(cancelShakeRequest_(body.requestId, body.memberId));
+    }
+
+    if (action === "listShakeRequests") {
+      return jsonResponse_(listShakeRequests_(body.status));
+    }
+
+    if (action === "approveShakeRequest") {
+      return jsonResponse_(approveShakeRequest_(body.requestId, body.approvedBy));
+    }
+
+    if (action === "rejectShakeRequest") {
+      return jsonResponse_(rejectShakeRequest_(body.requestId, body.reason, body.rejectedBy));
+    }
+
+    if (action === "redeemShakeDirect") {
+      return jsonResponse_(redeemShakeDirect_(body || {}));
+    }
+
+    if (action === "reverseShakeTransaction") {
+      return jsonResponse_(reverseShakeTransaction_(body.transactionId, body.reason, body.adminId));
+    }
+
+    if (action === "getSubscriptionCard") {
+      return jsonResponse_(getSubscriptionCard_(body.subscriptionId));
+    }
+
+    if (action === "recordPayment") {
+      return jsonResponse_(recordPayment_(body || {}));
+    }
+
+    if (action === "requestMemberOtp") {
+      return jsonResponse_(requestMemberOtp_(body.email));
+    }
+
+    if (action === "verifyMemberOtp") {
+      return jsonResponse_(verifyMemberOtp_(body.email, body.otp));
+    }
+
+    if (action === "getMemberDashboard") {
+      if (body.sessionToken) {
+        return jsonResponse_(getMemberDashboardBySession_(body.sessionToken));
+      }
+      return jsonResponse_(getMemberDashboard_(body.memberId));
+    }
+
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
       return jsonResponse_({ ok: true, message: "Admin credentials saved." });
@@ -1986,4 +2037,492 @@ function createComboPurchase_(payload) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// ==================== 2027 TABLE HELPERS ====================
+function getTable_(name) {
+  const ss = getSpreadsheet_();
+  const sheet = ss.getSheetByName(name);
+  if (!sheet || sheet.getLastRow() < 1) return { sheet: sheet, headers: [], rows: [] };
+  const lastCol = Math.max(sheet.getLastColumn(), 1);
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(String);
+  const lastRow = sheet.getLastRow();
+  const rows = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, lastCol).getValues() : [];
+  return { sheet: sheet, headers: headers, rows: rows };
+}
+
+function rowToObj_(headers, row) {
+  const obj = {};
+  for (var i = 0; i < headers.length; i++) obj[headers[i]] = row[i];
+  return obj;
+}
+
+function colIndex_(headers, name) { return headers.indexOf(name); }
+
+function findRowByField_(table, field, value) {
+  const idx = colIndex_(table.headers, field);
+  if (idx === -1) return -1;
+  for (var i = 0; i < table.rows.length; i++) {
+    if (String(table.rows[i][idx]) === String(value)) return i;
+  }
+  return -1;
+}
+
+function findMemberById_(memberId) {
+  const t = getTable_(MEMBERS_SHEET_NAME);
+  const i = findRowByField_(t, "member_id", memberId);
+  return i === -1 ? null : rowToObj_(t.headers, t.rows[i]);
+}
+
+function findMemberByEmail_(email) {
+  const t = getTable_(MEMBERS_SHEET_NAME);
+  const norm = normalizeEmail_(email);
+  for (var i = 0; i < t.rows.length; i++) {
+    if (normalizeEmail_(t.rows[i][colIndex_(t.headers, "email")]) === norm) return rowToObj_(t.headers, t.rows[i]);
+  }
+  return null;
+}
+
+function appendAuditLog_(actorId, actorRole, action, entityType, entityId, previousValue, newValue, reason) {
+  const sheet = getOrCreateSheet_(AUDIT_LOGS_SHEET_NAME, ["audit_id", "actor_id", "actor_role", "action", "entity_type", "entity_id", "previous_value", "new_value", "reason", "created_at"]);
+  const auditId = nextSequentialId_(sheet, 1, "AUD-", 7);
+  sheet.appendRow([auditId, actorId || "system", actorRole || "system", action, entityType, entityId, previousValue || "", newValue || "", reason || "", istNow_()]);
+}
+
+// ==================== SHAKE SUBSCRIPTION / REDEMPTION ====================
+function getSubscriptionById_(subscriptionId) {
+  const t = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+  const i = findRowByField_(t, "subscription_id", subscriptionId);
+  if (i === -1) return null;
+  const obj = rowToObj_(t.headers, t.rows[i]);
+  obj._rowIndex = i;
+  return obj;
+}
+
+function subscriptionIsRedeemable_(sub, todayYmd) {
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  if (String(sub.payment_status) !== "Paid") return { ok: false, message: "Subscription is not paid." };
+  if (["Active", "Low Balance"].indexOf(String(sub.subscription_status)) === -1) return { ok: false, message: "Subscription is not active." };
+  if (String(sub.expiry_date) < todayYmd) return { ok: false, message: "Subscription has expired." };
+  if (Number(sub.remaining_shakes) <= 0) return { ok: false, message: "No shakes remaining." };
+  return { ok: true };
+}
+
+function createShakeRequest_(payload) {
+  ensureDatabaseMigrated2027_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const qty = Math.max(1, Number(payload.quantity || 1));
+    const sub = getSubscriptionById_(payload.subscriptionId || payload.subscription_id);
+    const today = ymdNowIst_();
+    const valid = subscriptionIsRedeemable_(sub, today);
+    if (!valid.ok) return { ok: false, message: valid.message };
+    if (Number(sub.remaining_shakes) < qty) return { ok: false, message: "Insufficient shake balance." };
+    if (payload.memberId && String(payload.memberId) !== String(sub.member_id)) return { ok: false, message: "Subscription does not belong to member." };
+
+    const reqSheet = getOrCreateSheet_(SHAKE_REQUESTS_SHEET_NAME, ["request_id", "member_id", "subscription_id", "requested_quantity", "requested_at", "request_status", "request_source", "approved_by", "approved_at", "rejection_reason", "rejected_at", "transaction_id", "idempotency_key"]);
+    const t = getTable_(SHAKE_REQUESTS_SHEET_NAME);
+    const subCol = colIndex_(t.headers, "subscription_id");
+    const statusCol = colIndex_(t.headers, "request_status");
+    for (var i = 0; i < t.rows.length; i++) {
+      if (String(t.rows[i][subCol]) === String(sub.subscription_id) && String(t.rows[i][statusCol]) === "PENDING") {
+        return { ok: false, message: "A pending shake request already exists for this subscription." };
+      }
+    }
+    const requestId = nextSequentialId_(reqSheet, 1, "LU-SRQ-", 6);
+    reqSheet.appendRow([requestId, sub.member_id, sub.subscription_id, qty, istNow_(), "PENDING", String(payload.source || "MEMBER"), "", "", "", "", "", idemKey]);
+
+    const result = { requestId: requestId, subscriptionId: sub.subscription_id, quantity: qty, status: "PENDING" };
+    saveIdempotentResult_(idemKey, result);
+    return Object.assign({ ok: true, message: "Shake request submitted. Awaiting approval." }, result);
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function cancelShakeRequest_(requestId, memberId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const reqSheet = getOrCreateSheet_(SHAKE_REQUESTS_SHEET_NAME, ["request_id", "member_id", "subscription_id", "requested_quantity", "requested_at", "request_status", "request_source", "approved_by", "approved_at", "rejection_reason", "rejected_at", "transaction_id", "idempotency_key"]);
+    const t = getTable_(SHAKE_REQUESTS_SHEET_NAME);
+    const i = findRowByField_(t, "request_id", requestId);
+    if (i === -1) return { ok: false, message: "Request not found." };
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (memberId && String(obj.member_id) !== String(memberId)) return { ok: false, message: "Not authorized." };
+    if (String(obj.request_status) !== "PENDING") return { ok: false, message: "Only pending requests can be cancelled." };
+    reqSheet.getRange(i + 2, colIndex_(t.headers, "request_status") + 1).setValue("CANCELLED");
+    return { ok: true, message: "Request cancelled." };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function approveShakeRequest_(requestId, approvedBy) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const reqSheet = getOrCreateSheet_(SHAKE_REQUESTS_SHEET_NAME, ["request_id", "member_id", "subscription_id", "requested_quantity", "requested_at", "request_status", "request_source", "approved_by", "approved_at", "rejection_reason", "rejected_at", "transaction_id", "idempotency_key"]);
+    const t = getTable_(SHAKE_REQUESTS_SHEET_NAME);
+    const i = findRowByField_(t, "request_id", requestId);
+    if (i === -1) return { ok: false, message: "Request not found." };
+    const req = rowToObj_(t.headers, t.rows[i]);
+    if (String(req.request_status) !== "PENDING") return { ok: false, message: "Request is no longer pending." };
+
+    const qty = Math.max(1, Number(req.requested_quantity || 1));
+    const sub = getSubscriptionById_(req.subscription_id);
+    const valid = subscriptionIsRedeemable_(sub, ymdNowIst_());
+    if (!valid.ok) return { ok: false, message: valid.message };
+    if (Number(sub.remaining_shakes) < qty) return { ok: false, message: "Insufficient shake balance." };
+
+    const priorBalance = Number(sub.remaining_shakes);
+    const newBalance = priorBalance - qty;
+    const newConsumed = Number(sub.consumed_shakes) + qty;
+    const nsSheet = getOrCreateSheet_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"]);
+    const nsTable = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "consumed_shakes") + 1).setValue(newConsumed);
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "remaining_shakes") + 1).setValue(newBalance);
+    const newStatus = newBalance <= 0 ? "Exhausted" : (newBalance <= 2 ? "Low Balance" : "Active");
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "subscription_status") + 1).setValue(newStatus);
+
+    const txSheet = getOrCreateSheet_(SHAKE_TRANSACTIONS_SHEET_NAME, ["transaction_id", "request_id", "member_id", "subscription_id", "transaction_type", "quantity", "previous_balance", "updated_balance", "transaction_date", "transaction_time", "approved_by", "reversal_reference", "reversal_reason"]);
+    const txId = nextSequentialId_(txSheet, 1, "LU-TXN-", 7);
+    const now = new Date();
+    txSheet.appendRow([txId, requestId, sub.member_id, sub.subscription_id, "REDEEM", qty, priorBalance, newBalance, Utilities.formatDate(now, "Asia/Kolkata", "yyyy-MM-dd"), Utilities.formatDate(now, "Asia/Kolkata", "HH:mm:ss"), approvedBy || "admin", "", ""]);
+
+    reqSheet.getRange(i + 2, colIndex_(t.headers, "request_status") + 1).setValue("APPROVED");
+    reqSheet.getRange(i + 2, colIndex_(t.headers, "approved_by") + 1).setValue(approvedBy || "admin");
+    reqSheet.getRange(i + 2, colIndex_(t.headers, "approved_at") + 1).setValue(istNow_());
+    reqSheet.getRange(i + 2, colIndex_(t.headers, "transaction_id") + 1).setValue(txId);
+
+    appendAuditLog_(approvedBy || "admin", "staff", "APPROVE_SHAKE", "Shake_Request", requestId, priorBalance, newBalance, "Approved shake redemption");
+    return { ok: true, message: "Shake approved and deducted.", transactionId: txId, previousBalance: priorBalance, updatedBalance: newBalance, subscriptionStatus: newStatus };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function rejectShakeRequest_(requestId, reason, rejectedBy) {
+  const reqSheet = getOrCreateSheet_(SHAKE_REQUESTS_SHEET_NAME, ["request_id", "member_id", "subscription_id", "requested_quantity", "requested_at", "request_status", "request_source", "approved_by", "approved_at", "rejection_reason", "rejected_at", "transaction_id", "idempotency_key"]);
+  const t = getTable_(SHAKE_REQUESTS_SHEET_NAME);
+  const i = findRowByField_(t, "request_id", requestId);
+  if (i === -1) return { ok: false, message: "Request not found." };
+  if (String(t.rows[i][colIndex_(t.headers, "request_status")]) !== "PENDING") return { ok: false, message: "Request is not pending." };
+  if (!String(reason || "").trim()) return { ok: false, message: "Rejection reason is required." };
+  reqSheet.getRange(i + 2, colIndex_(t.headers, "request_status") + 1).setValue("REJECTED");
+  reqSheet.getRange(i + 2, colIndex_(t.headers, "rejection_reason") + 1).setValue(String(reason));
+  reqSheet.getRange(i + 2, colIndex_(t.headers, "rejected_at") + 1).setValue(istNow_());
+  reqSheet.getRange(i + 2, colIndex_(t.headers, "approved_by") + 1).setValue(rejectedBy || "admin");
+  return { ok: true, message: "Request rejected." };
+}
+
+function listShakeRequests_(status) {
+  const t = getTable_(SHAKE_REQUESTS_SHEET_NAME);
+  const wanted = String(status || "PENDING").toUpperCase();
+  const out = [];
+  for (var i = 0; i < t.rows.length; i++) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (!status || String(obj.request_status).toUpperCase() === wanted) {
+      const sub = getSubscriptionById_(obj.subscription_id);
+      const member = findMemberById_(obj.member_id);
+      obj.member_name = member ? member.full_name : "";
+      obj.card_number = sub ? sub.card_number : "";
+      obj.package_id = sub ? sub.package_id : "";
+      obj.remaining_shakes = sub ? sub.remaining_shakes : "";
+      obj.expiry_date = sub ? sub.expiry_date : "";
+      out.push(obj);
+    }
+  }
+  return { ok: true, requests: out };
+}
+
+function redeemShakeDirect_(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const qty = Math.max(1, Number(payload.quantity || 1));
+    const sub = getSubscriptionById_(payload.subscriptionId || payload.subscription_id);
+    if (!sub) return { ok: false, message: "Subscription not found." };
+    if (payload.memberId && String(payload.memberId) !== String(sub.member_id)) return { ok: false, message: "Subscription does not belong to member." };
+
+    // Prevent more than one shake served on the same day without explicit confirmation.
+    if (qty > 1 && !payload.confirmMultiple) return { ok: false, message: "Multiple shakes on the same day require explicit staff confirmation." };
+
+    const created = createShakeRequest_({ subscriptionId: sub.subscription_id, memberId: sub.member_id, quantity: qty, source: "STAFF", idempotencyKey: "" });
+    if (!created.ok) return created;
+    const approved = approveShakeRequest_(created.requestId, payload.servedBy || payload.staffId || "admin");
+    if (!approved.ok) return approved;
+    saveIdempotentResult_(idemKey, approved);
+    return approved;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reverseShakeTransaction_(transactionId, reason, adminId) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    if (!String(reason || "").trim()) return { ok: false, message: "Reversal reason is required." };
+    const txSheet = getOrCreateSheet_(SHAKE_TRANSACTIONS_SHEET_NAME, ["transaction_id", "request_id", "member_id", "subscription_id", "transaction_type", "quantity", "previous_balance", "updated_balance", "transaction_date", "transaction_time", "approved_by", "reversal_reference", "reversal_reason"]);
+    const t = getTable_(SHAKE_TRANSACTIONS_SHEET_NAME);
+    const i = findRowByField_(t, "transaction_id", transactionId);
+    if (i === -1) return { ok: false, message: "Transaction not found." };
+    const tx = rowToObj_(t.headers, t.rows[i]);
+    if (String(tx.transaction_type) !== "REDEEM") return { ok: false, message: "Only redemption transactions can be reversed." };
+    if (String(tx.reversal_reference || "")) return { ok: false, message: "Transaction already reversed." };
+
+    const qty = Number(tx.quantity || 1);
+    const sub = getSubscriptionById_(tx.subscription_id);
+    if (!sub) return { ok: false, message: "Subscription not found." };
+
+    const priorBalance = Number(sub.remaining_shakes);
+    const newBalance = priorBalance + qty;
+    const newConsumed = Math.max(0, Number(sub.consumed_shakes) - qty);
+    const nsSheet = getOrCreateSheet_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"]);
+    const nsTable = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "consumed_shakes") + 1).setValue(newConsumed);
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "remaining_shakes") + 1).setValue(newBalance);
+    nsSheet.getRange(sub._rowIndex + 2, colIndex_(nsTable.headers, "subscription_status") + 1).setValue(newBalance <= 0 ? "Exhausted" : (newBalance <= 2 ? "Low Balance" : "Active"));
+
+    const reversalTxId = nextSequentialId_(txSheet, 1, "LU-TXN-", 7);
+    const now = new Date();
+    txSheet.appendRow([reversalTxId, tx.request_id, tx.member_id, tx.subscription_id, "REVERSAL", qty, priorBalance, newBalance, Utilities.formatDate(now, "Asia/Kolkata", "yyyy-MM-dd"), Utilities.formatDate(now, "Asia/Kolkata", "HH:mm:ss"), adminId || "admin", transactionId, String(reason)]);
+    txSheet.getRange(i + 2, colIndex_(t.headers, "reversal_reference") + 1).setValue(reversalTxId);
+    txSheet.getRange(i + 2, colIndex_(t.headers, "reversal_reason") + 1).setValue(String(reason));
+
+    appendAuditLog_(adminId || "admin", "admin", "REVERSE_SHAKE", "Shake_Transaction", transactionId, priorBalance, newBalance, String(reason));
+    return { ok: true, message: "Transaction reversed.", reversalTransactionId: reversalTxId, updatedBalance: newBalance };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function getSubscriptionCard_(subscriptionId) {
+  const sub = getSubscriptionById_(subscriptionId);
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  const member = findMemberById_(sub.member_id);
+  const txSheet = getOrCreateSheet_(SHAKE_TRANSACTIONS_SHEET_NAME, ["transaction_id", "request_id", "member_id", "subscription_id", "transaction_type", "quantity", "previous_balance", "updated_balance", "transaction_date", "transaction_time", "approved_by", "reversal_reference", "reversal_reason"]);
+  const t = getTable_(SHAKE_TRANSACTIONS_SHEET_NAME);
+  const history = [];
+  for (var i = 0; i < t.rows.length; i++) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (String(obj.subscription_id) === String(subscriptionId)) history.push(obj);
+  }
+  return {
+    ok: true,
+    card: {
+      cardNumber: sub.card_number,
+      memberName: member ? member.full_name : "",
+      memberId: sub.member_id,
+      packageId: sub.package_id,
+      purchaseDate: sub.created_at,
+      startDate: sub.start_date,
+      expiryDate: sub.expiry_date,
+      totalShakes: Number(sub.total_shakes),
+      consumedShakes: Number(sub.consumed_shakes),
+      remainingShakes: Number(sub.remaining_shakes),
+      status: sub.subscription_status,
+      paymentStatus: sub.payment_status,
+    },
+    history: history,
+  };
+}
+
+// ==================== PAYMENTS + ACTIVATION ====================
+function recordPayment_(payload) {
+  ensureDatabaseMigrated2027_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const idemKey = String(payload.idempotencyKey || payload.idempotency_key || "");
+    const existing = findIdempotentResult_(idemKey);
+    if (existing) return Object.assign({ ok: true, duplicate: true }, existing);
+
+    const amountPaid = Number(payload.amountPaid || payload.amount || 0);
+    if (amountPaid <= 0) return { ok: false, message: "Payment amount must be greater than zero." };
+
+    const paySheet = getOrCreateSheet_(PAYMENTS_SHEET_NAME, ["payment_id", "member_id", "invoice_id", "purchase_type", "purchase_reference", "amount_due", "amount_paid", "payment_method", "payment_reference", "payment_date", "payment_status", "recorded_by", "created_at"]);
+    const paymentId = nextSequentialId_(paySheet, 1, "LU-PAY-", 7);
+    const today = ymdNowIst_();
+    const method = String(payload.paymentMethod || payload.payment_method || "Cash");
+
+    const invT = getTable_(INVOICES_SHEET_NAME);
+    const invIdx = payload.invoiceId ? findRowByField_(invT, "invoice_id", payload.invoiceId) : -1;
+    const invoice = invIdx === -1 ? null : rowToObj_(invT.headers, invT.rows[invIdx]);
+    const amountDue = invoice ? Number(invoice.total_amount) : amountPaid;
+    const paidSoFar = invoice ? Number(invoice.paid_amount) : 0;
+    const newPaid = paidSoFar + amountPaid;
+    const outstanding = Math.max(0, amountDue - newPaid);
+    const payStatus = outstanding <= 0 ? "Paid" : (newPaid > 0 ? "Partially Paid" : "Pending");
+
+    paySheet.appendRow([paymentId, payload.memberId || (invoice ? invoice.member_id : ""), payload.invoiceId || "", payload.purchaseType || "", payload.purchaseReference || "", amountDue, amountPaid, method, payload.paymentReference || "", today, payStatus, payload.recordedBy || "admin", istNow_()]);
+
+    if (invoice && invIdx !== -1) {
+      const invSheet = getOrCreateSheet_(INVOICES_SHEET_NAME, ["invoice_id", "invoice_number", "member_id", "invoice_date", "due_date", "subtotal", "discount", "late_fee", "tax", "total_amount", "paid_amount", "outstanding_amount", "invoice_status", "receipt_url"]);
+      invSheet.getRange(invIdx + 2, colIndex_(invT.headers, "paid_amount") + 1).setValue(newPaid);
+      invSheet.getRange(invIdx + 2, colIndex_(invT.headers, "outstanding_amount") + 1).setValue(outstanding);
+      invSheet.getRange(invIdx + 2, colIndex_(invT.headers, "invoice_status") + 1).setValue(payStatus);
+    }
+
+    // Activate the purchased component when fully paid.
+    if (payStatus === "Paid") {
+      const pType = String(payload.purchaseType || "").toLowerCase();
+      const pRef = String(payload.purchaseReference || "");
+      if (pType === "workout" && pRef) activateWorkoutMembership_(pRef);
+      if (pType === "nutrition" && pRef) activateNutritionSubscription_(pRef);
+      if (pType === "combo") {
+        const comboId = pRef;
+        activateCombo_(comboId);
+      }
+    }
+
+    appendAuditLog_(payload.recordedBy || "admin", "staff", "RECORD_PAYMENT", "Payment", paymentId, paidSoFar, newPaid, method);
+    const result = { paymentId: paymentId, invoiceId: payload.invoiceId || "", amountPaid: amountPaid, paymentStatus: payStatus, outstanding: outstanding };
+    saveIdempotentResult_(idemKey, result);
+    return Object.assign({ ok: true, message: "Payment recorded." }, result);
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function activateWorkoutMembership_(membershipId) {
+  const sheet = getOrCreateSheet_(WORKOUT_MEMBERSHIPS_SHEET_NAME, ["membership_id", "member_id", "package_id", "combo_id", "start_date", "expiry_date", "original_fee", "discount", "final_fee", "payment_status", "membership_status", "pricing_snapshot", "created_at"]);
+  const t = getTable_(WORKOUT_MEMBERSHIPS_SHEET_NAME);
+  const i = findRowByField_(t, "membership_id", membershipId);
+  if (i === -1) return false;
+  sheet.getRange(i + 2, colIndex_(t.headers, "payment_status") + 1).setValue("Paid");
+  const start = String(t.rows[i][colIndex_(t.headers, "start_date")]);
+  const today = ymdNowIst_();
+  sheet.getRange(i + 2, colIndex_(t.headers, "membership_status") + 1).setValue(start > today ? "Scheduled" : "Active");
+  return true;
+}
+
+function activateNutritionSubscription_(subscriptionId) {
+  const sheet = getOrCreateSheet_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "package_id", "combo_id", "card_number", "subscription_mode", "start_date", "expiry_date", "total_shakes", "consumed_shakes", "remaining_shakes", "amount", "payment_status", "subscription_status", "created_at"]);
+  const t = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+  const i = findRowByField_(t, "subscription_id", subscriptionId);
+  if (i === -1) return false;
+  sheet.getRange(i + 2, colIndex_(t.headers, "payment_status") + 1).setValue("Paid");
+  const start = String(t.rows[i][colIndex_(t.headers, "start_date")]);
+  const today = ymdNowIst_();
+  sheet.getRange(i + 2, colIndex_(t.headers, "subscription_status") + 1).setValue(start > today ? "Scheduled" : "Active");
+  return true;
+}
+
+function activateCombo_(comboId) {
+  const t = getTable_(COMBO_SUBSCRIPTIONS_SHEET_NAME);
+  const i = findRowByField_(t, "combo_id", comboId);
+  if (i === -1) return false;
+  const combo = rowToObj_(t.headers, t.rows[i]);
+  activateWorkoutMembership_(combo.workout_membership_id);
+  activateNutritionSubscription_(combo.nutrition_subscription_id);
+  return true;
+}
+
+// ==================== MEMBER OTP + DASHBOARD ====================
+function requestMemberOtp_(email) {
+  ensureDatabaseMigrated2027_();
+  const norm = normalizeEmail_(email);
+  const member = findMemberByEmail_(norm);
+  // Do not reveal whether the email exists.
+  const generic = { ok: true, message: "If the email is registered for the member portal, an OTP has been sent." };
+  if (!member) return generic;
+  if (String(member.digital_portal_enabled) !== "true") return generic;
+
+  const otp = generateOtp_();
+  const salt = generateSalt_();
+  const hash = createSecureHash_(otp, salt);
+  const now = new Date();
+  const expires = new Date(now.getTime() + 5 * 60 * 1000);
+  const sheet = getOrCreateSheet_(AUTH_OTP_SHEET_NAME, ["otp_request_id", "member_id", "email", "otp_hash", "created_at", "expires_at", "failed_attempts", "used_at", "status"]);
+  // Invalidate previous OTPs for this email.
+  const t = getTable_(AUTH_OTP_SHEET_NAME);
+  const emailCol = colIndex_(t.headers, "email");
+  const statusCol = colIndex_(t.headers, "status");
+  for (var i = 0; i < t.rows.length; i++) {
+    if (normalizeEmail_(t.rows[i][emailCol]) === norm && String(t.rows[i][statusCol]) === "ACTIVE") {
+      sheet.getRange(i + 2, statusCol + 1).setValue("INVALIDATED");
+    }
+  }
+  const otpId = nextSequentialId_(sheet, 1, "LU-OTP-", 7);
+  sheet.appendRow([otpId, member.member_id, norm, hash + ":" + salt, now, expires, 0, "", "ACTIVE"]);
+  MailApp.sendEmail({ to: norm, subject: "Your Level Up Member OTP", body: "Your one-time password is: " + otp + "\nIt expires in 5 minutes." });
+  return generic;
+}
+
+function verifyMemberOtp_(email, otp) {
+  const norm = normalizeEmail_(email);
+  const code = String(otp || "").trim();
+  const sheet = getOrCreateSheet_(AUTH_OTP_SHEET_NAME, ["otp_request_id", "member_id", "email", "otp_hash", "created_at", "expires_at", "failed_attempts", "used_at", "status"]);
+  const t = getTable_(AUTH_OTP_SHEET_NAME);
+  const emailCol = colIndex_(t.headers, "email");
+  const statusCol = colIndex_(t.headers, "status");
+  for (var i = t.rows.length - 1; i >= 0; i--) {
+    if (normalizeEmail_(t.rows[i][emailCol]) !== norm) continue;
+    if (String(t.rows[i][statusCol]) !== "ACTIVE") continue;
+    const row = rowToObj_(t.headers, t.rows[i]);
+    const fails = Number(row.failed_attempts || 0);
+    if (fails >= 5) { sheet.getRange(i + 2, statusCol + 1).setValue("LOCKED"); return { ok: false, message: "Too many attempts." }; }
+    if (new Date(row.expires_at) < new Date()) { sheet.getRange(i + 2, statusCol + 1).setValue("EXPIRED"); return { ok: false, message: "OTP expired." }; }
+    const parts = String(row.otp_hash).split(":");
+    const hash = createSecureHash_(code, parts[1]);
+    if (hash !== parts[0]) {
+      sheet.getRange(i + 2, colIndex_(t.headers, "failed_attempts") + 1).setValue(fails + 1);
+      return { ok: false, message: "Invalid OTP." };
+    }
+    sheet.getRange(i + 2, statusCol + 1).setValue("USED");
+    sheet.getRange(i + 2, colIndex_(t.headers, "used_at") + 1).setValue(istNow_());
+    const sessionToken = Utilities.getUuid() + "-" + Utilities.getUuid();
+    const sessionsSheet = getOrCreateSheet_(USER_SESSIONS_SHEET_NAME, ["session_id", "member_id", "session_token_hash", "created_at", "expires_at", "last_activity", "revoked_at", "status"]);
+    const sid = nextSequentialId_(sessionsSheet, 1, "LU-SES-", 7);
+    const exp = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+    sessionsSheet.appendRow([sid, row.member_id, createSecureHash_(sessionToken, "sess"), istNow_(), exp, istNow_(), "", "ACTIVE"]);
+    return { ok: true, message: "Login successful.", sessionToken: sessionToken, memberId: row.member_id };
+  }
+  return { ok: false, message: "Invalid or expired OTP." };
+}
+
+function getMemberDashboardBySession_(sessionToken) {
+  const tokenHash = createSecureHash_(String(sessionToken || ""), "sess");
+  const t = getTable_(USER_SESSIONS_SHEET_NAME);
+  const i = findRowByField_(t, "session_token_hash", tokenHash);
+  if (i === -1) return { ok: false, message: "Invalid session." };
+  const sess = rowToObj_(t.headers, t.rows[i]);
+  if (String(sess.status) !== "ACTIVE" || new Date(sess.expires_at) < new Date()) return { ok: false, message: "Session expired." };
+  return getMemberDashboard_(sess.member_id);
+}
+
+function getMemberDashboard_(memberId) {
+  const member = findMemberById_(memberId);
+  if (!member) return { ok: false, message: "Member not found." };
+  const workouts = getTable_(WORKOUT_MEMBERSHIPS_SHEET_NAME);
+  const nutritions = getTable_(NUTRITION_SUBSCRIPTIONS_SHEET_NAME);
+  const combos = getTable_(COMBO_SUBSCRIPTIONS_SHEET_NAME);
+  const payments = getTable_(PAYMENTS_SHEET_NAME);
+  const memberWorkouts = workouts.rows.map(function (r) { return rowToObj_(workouts.headers, r); }).filter(function (o) { return String(o.member_id) === String(memberId); });
+  const memberNutritions = nutritions.rows.map(function (r) { return rowToObj_(nutritions.headers, r); }).filter(function (o) { return String(o.member_id) === String(memberId); });
+  const memberCombos = combos.rows.map(function (r) { return rowToObj_(combos.headers, r); }).filter(function (o) { return String(o.member_id) === String(memberId); });
+  const memberPayments = payments.rows.map(function (r) { return rowToObj_(payments.headers, r); }).filter(function (o) { return String(o.member_id) === String(memberId); });
+  return {
+    ok: true,
+    member: member,
+    workoutMemberships: memberWorkouts,
+    nutritionSubscriptions: memberNutritions,
+    combos: memberCombos,
+    payments: memberPayments,
+  };
 }
