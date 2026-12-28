@@ -102,10 +102,13 @@ export default function AdminOperationsPage() {
     loadTab("shakeApprovals", token);
   };
 
-  const updatePackagePrice = async (pkg: Record<string, unknown>, finalPrice: number) => {
-    if (Number.isNaN(finalPrice) || finalPrice < 0) return;
-    const updated = { ...pkg, final_price: finalPrice };
-    const d = await adminAction(token, "savePackage", { package: updated });
+  const updatePackagePrice = async (pkg: Record<string, unknown>, patch: Record<string, unknown>) => {
+    const merged = { ...pkg, ...patch };
+    if (Number(merged.final_price) < 0 || Number(merged.regular_price) < 0) {
+      setMessage("Prices cannot be negative.");
+      return;
+    }
+    const d = await adminAction(token, "savePackage", { package: merged });
     setMessage(d.message || (d.ok ? "Package saved." : "Failed."));
     loadTab("packages", token);
   };
@@ -223,9 +226,10 @@ export default function AdminOperationsPage() {
 
         {tab === "packages" && (
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
+            <p className="p-3 text-xs text-zinc-400">Edit prices directly in the Packages sheet. Changes apply to new purchases only; existing purchases keep their pricing snapshot.</p>
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">ID</th><th className="p-3">Name</th><th className="p-3">Type</th><th className="p-3">Regular</th><th className="p-3">Final Price</th><th className="p-3">Action</th></tr>
+                <tr><th className="p-3">ID</th><th className="p-3">Name</th><th className="p-3">Type</th><th className="p-3">Regular</th><th className="p-3">Final Price</th><th className="p-3">Active</th><th className="p-3">Action</th></tr>
               </thead>
               <tbody>
                 {packages.map((p) => (
@@ -263,19 +267,41 @@ export default function AdminOperationsPage() {
   );
 }
 
-function PackageRow({ pkg, onSave }: { pkg: Record<string, unknown>; onSave: (p: Record<string, unknown>, finalPrice: number) => void }) {
+function PackageRow({ pkg, onSave }: { pkg: Record<string, unknown>; onSave: (p: Record<string, unknown>, patch: Record<string, unknown>) => void }) {
+  const [name, setName] = useState(String(pkg.package_name ?? ""));
+  const [regular, setRegular] = useState(String(pkg.regular_price ?? ""));
   const [price, setPrice] = useState(String(pkg.final_price ?? ""));
+  const [active, setActive] = useState(String(pkg.active) === "false" ? false : true);
   return (
     <tr className="border-t border-zinc-800">
       <td className="p-3">{String(pkg.package_id)}</td>
-      <td className="p-3">{String(pkg.package_name)}</td>
+      <td className="p-3">
+        <input value={name} onChange={(e) => setName(e.target.value)} className="w-44 rounded-lg border border-zinc-700 bg-black px-2 py-1 text-sm" />
+      </td>
       <td className="p-3">{String(pkg.package_type)}</td>
-      <td className="p-3">{String(pkg.regular_price)}</td>
+      <td className="p-3">
+        <input value={regular} onChange={(e) => setRegular(e.target.value)} inputMode="numeric" className="w-24 rounded-lg border border-zinc-700 bg-black px-2 py-1 text-sm" />
+      </td>
       <td className="p-3">
         <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" className="w-24 rounded-lg border border-zinc-700 bg-black px-2 py-1 text-sm" />
       </td>
       <td className="p-3">
-        <button onClick={() => onSave(pkg, Number(price))} className="rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-semibold text-black">Save</button>
+        <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} aria-label="Active" />
+      </td>
+      <td className="p-3">
+        <button
+          onClick={() =>
+            onSave(pkg, {
+              package_name: name,
+              regular_price: Number(regular),
+              final_price: Number(price),
+              active: active ? "true" : "false",
+            })
+          }
+          className="rounded-lg bg-zinc-100 px-3 py-1.5 text-sm font-semibold text-black"
+        >
+          Save
+        </button>
       </td>
     </tr>
   );

@@ -242,6 +242,37 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    const typeLabels: Record<string, string> = {
+      studio_group: "Studio Group Training",
+      online_group: "Online Group Training",
+      studio_personal: "Studio Personal Training",
+      online_personal: "Online Personal Training",
+    };
+    fetch("/api/public/packages")
+      .then((r) => r.json())
+      .then((data) => {
+        const all = Array.isArray(data.packages) ? data.packages : [];
+        const mapped: Plan[] = all
+          .filter((p: Record<string, unknown>) => typeLabels[String(p.package_type)] && String(p.active) !== "false")
+          .map((p: Record<string, unknown>) => {
+            const dv = Number(p.duration_value) || 0;
+            const du = String(p.duration_unit || "day");
+            const duration = du === "day" ? `${dv} day${dv === 1 ? "" : "s"}` : `${dv} month${dv === 1 ? "" : "s"}`;
+            return {
+              name: String(p.package_name || ""),
+              price: Number(p.final_price || 0).toLocaleString("en-IN"),
+              features: [duration],
+              attendance: typeLabels[String(p.package_type)] || "",
+              highlight: p.featured === true || String(p.featured) === "true",
+              inactive: false,
+            };
+          });
+        if (mapped.length > 0) setPlans(mapped);
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     setIsClientMounted(true);
   }, []);
 
