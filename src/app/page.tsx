@@ -11,11 +11,13 @@ import {
   defaultLapPlans,
   defaultPersonalTraining,
   defaultPlans,
+  defaultTrialPromo,
   type BatchTimings,
   type FeaturedEvent,
   type LapPlan,
   type PersonalTraining,
   type Plan,
+  type TrialPromo,
 } from "@/lib/cms";
 import {
   CheckCircle2,
@@ -101,6 +103,7 @@ export default function Home() {
   const [lapPlans, setLapPlans] = useState<LapPlan[]>(defaultLapPlans);
   const [batchTimings, setBatchTimings] = useState<BatchTimings>(defaultBatchTimings);
   const [featuredEvent, setFeaturedEvent] = useState<FeaturedEvent>(defaultFeaturedEvent);
+  const [trialPromo, setTrialPromo] = useState<TrialPromo>(defaultTrialPromo);
   const [personalTraining, setPersonalTraining] = useState<PersonalTraining>(defaultPersonalTraining);
   const [showFeaturedPopup, setShowFeaturedPopup] = useState(false);
   const [showProgramRegistration, setShowProgramRegistration] = useState(false);
@@ -123,6 +126,12 @@ export default function Home() {
     { label: "Fees", href: "#fees" },
     { label: "Chat", href: "#chat" },
     { label: "Location", href: "#location" },
+  ];
+
+  const pageLinks = [
+    { label: "Nutrition", href: "/nutrition" },
+    { label: "Combos", href: "/combo-plans" },
+    { label: "Rules", href: "/rules-and-regulations" },
   ];
 
   const personalTrainingImageCandidates = [personalTraining.imageUrl?.trim(), defaultPersonalTraining.imageUrl].filter(
@@ -210,6 +219,10 @@ export default function Home() {
           }
         }
 
+        if (result.data.trialPromo) {
+          setTrialPromo(result.data.trialPromo);
+        }
+
         if (Array.isArray(result.data.lapPlans) && result.data.lapPlans.length > 0) {
           setLapPlans(result.data.lapPlans);
         }
@@ -243,6 +256,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!isClientMounted) return;
+    if (!trialPromo.enabled) return;
 
     const popupKey = "trialPromoPopupDismissedAt";
     const lastDismissedAt = Number(window.localStorage.getItem(popupKey) || 0);
@@ -259,7 +273,7 @@ export default function Home() {
     return () => {
       window.clearTimeout(timer);
     };
-  }, [isClientMounted]);
+  }, [isClientMounted, trialPromo.enabled]);
 
   const dismissTrialPromoPopup = () => {
     setShowTrialPromoPopup(false);
@@ -296,6 +310,11 @@ export default function Home() {
                 {link.label}
               </a>
             ))}
+            {pageLinks.map((link) => (
+              <a key={link.href} href={link.href} className="text-xs font-semibold uppercase tracking-[0.12em] text-zinc-300 transition hover:text-brand-orange">
+                {link.label}
+              </a>
+            ))}
           </div>
           <div className="flex items-center gap-2 sm:gap-3">
             <button
@@ -324,6 +343,16 @@ export default function Home() {
                   href={link.href}
                   onClick={() => setMobileNavOpen(false)}
                   className="rounded-full border border-zinc-700 bg-zinc-900/70 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-zinc-200 transition hover:border-brand-orange hover:text-brand-orange"
+                >
+                  {link.label}
+                </a>
+              ))}
+              {pageLinks.map((link) => (
+                <a
+                  key={`mobile-${link.href}`}
+                  href={link.href}
+                  onClick={() => setMobileNavOpen(false)}
+                  className="rounded-full border border-brand-orange/50 bg-brand-orange/10 px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-brand-orange transition hover:border-brand-orange"
                 >
                   {link.label}
                 </a>
@@ -929,9 +958,10 @@ export default function Home() {
       />
 
       <TrialPromoPopup
-        open={showTrialPromoPopup}
+        open={showTrialPromoPopup && trialPromo.enabled}
         onClose={dismissTrialPromoPopup}
         onClaim={claimTrialFromPopup}
+        promo={trialPromo}
       />
 
       <ProgramRegistrationModal
@@ -1065,9 +1095,10 @@ type TrialPromoPopupProps = {
   open: boolean;
   onClose: () => void;
   onClaim: () => void;
+  promo: TrialPromo;
 };
 
-function TrialPromoPopup({ open, onClose, onClaim }: TrialPromoPopupProps) {
+function TrialPromoPopup({ open, onClose, onClaim, promo }: TrialPromoPopupProps) {
   useEffect(() => {
     if (!open) return;
     const previousOverflow = document.body.style.overflow;
@@ -1077,7 +1108,11 @@ function TrialPromoPopup({ open, onClose, onClaim }: TrialPromoPopupProps) {
     };
   }, [open]);
 
-  if (!open) return null;
+  if (!open || !promo.enabled) return null;
+
+  const heading = promo.includeShake ? promo.title : promo.titleWithoutShake;
+  const body = promo.includeShake ? promo.description : promo.descriptionWithoutShake;
+  const cta = promo.includeShake ? promo.ctaText : promo.ctaTextWithoutShake;
 
   return (
     <div className="fixed inset-0 z-[92] flex items-center justify-center bg-black/65 px-4 py-6 backdrop-blur-sm">
@@ -1089,8 +1124,8 @@ function TrialPromoPopup({ open, onClose, onClaim }: TrialPromoPopupProps) {
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <p className="text-xs uppercase tracking-[0.14em] text-brand-orange">Limited Offer</p>
-            <h3 className="mt-1 font-display text-2xl uppercase tracking-wide text-white sm:text-3xl">Free 2-Day Trial + Shake</h3>
+            <p className="text-xs uppercase tracking-[0.14em] text-brand-orange">{promo.badge}</p>
+            <h3 className="mt-1 font-display text-2xl uppercase tracking-wide text-white sm:text-3xl">{heading}</h3>
           </div>
           <button
             type="button"
@@ -1102,9 +1137,7 @@ function TrialPromoPopup({ open, onClose, onClaim }: TrialPromoPopupProps) {
           </button>
         </div>
 
-        <p className="text-sm text-zinc-300 sm:text-base">
-          We are offering a <span className="font-semibold text-brand-orange">2-day free trial + 1 complimentary shake</span>. Fill the trial form to register and visit the club without any calls.
-        </p>
+        <p className="text-sm text-zinc-300 sm:text-base">{body}</p>
 
         <div className="mt-6 flex flex-col gap-3 sm:flex-row">
           <button
@@ -1112,7 +1145,7 @@ function TrialPromoPopup({ open, onClose, onClaim }: TrialPromoPopupProps) {
             onClick={onClaim}
             className="inline-flex w-full items-center justify-center rounded-xl bg-brand-orange px-4 py-3 font-bold text-black transition hover:brightness-110"
           >
-            Claim Free Trial + Shake
+            {cta}
           </button>
           <button
             type="button"

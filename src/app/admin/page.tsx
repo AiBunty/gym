@@ -2,13 +2,14 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
+import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, defaultTrialPromo, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
 import { Plus, Trash2, Save, RefreshCw, Mail, BarChart3, Download, LogOut, ToggleLeft, ToggleRight, Eye, EyeOff, Loader2, CheckCircle2, X, UserPlus } from "lucide-react";
 
 const defaultData: CmsData = {
   pricingPlans: defaultPlans,
   batchTimings: defaultBatchTimings,
   featuredEvent: defaultFeaturedEvent,
+  trialPromo: defaultTrialPromo,
   lapPlans: defaultLapPlans,
   personalTraining: defaultPersonalTraining,
   emailSettings: defaultEmailSettings,
@@ -21,6 +22,7 @@ type CmsSectionKey =
   | "lapPlans"
   | "personalTraining"
   | "featuredEvent"
+  | "trialPromo"
   | "emailSettings"
   | "emailTemplates";
 
@@ -30,6 +32,7 @@ const cmsSectionLabels: Record<CmsSectionKey, string> = {
   lapPlans: "LAP Sessions",
   personalTraining: "Personal Training",
   featuredEvent: "Featured Event",
+  trialPromo: "Free Trial Popup",
   emailSettings: "SMTP Settings",
   emailTemplates: "Email Templates",
 };
@@ -2265,6 +2268,94 @@ export default function AdminPage() {
                 }))
               }
               placeholder="Product features (one per line)"
+              className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+          </div>
+        </section>
+
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl uppercase tracking-wide">Free Trial Popup</h2>
+            <button
+              type="button"
+              onClick={() => saveCms("trialPromo")}
+              disabled={isSaving || !hasUnsavedSection("trialPromo")}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-3 py-2 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+            >
+              {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {isSaving ? "Saving..." : "Save Popup"}
+            </button>
+          </div>
+          {hasUnsavedSection("trialPromo") ? <p className="mt-2 text-xs text-amber-300">Unsaved changes in Free Trial Popup.</p> : null}
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-300">
+              <input
+                type="checkbox"
+                checked={cmsData.trialPromo.enabled}
+                onChange={(e) =>
+                  setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, enabled: e.target.checked } }))
+                }
+              />
+              Show Free Trial Popup
+            </label>
+            <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-300">
+              <input
+                type="checkbox"
+                checked={cmsData.trialPromo.includeShake}
+                onChange={(e) =>
+                  setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, includeShake: e.target.checked } }))
+                }
+              />
+              Include Free Shake Offer
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-zinc-400">Uncheck "Include Free Shake Offer" to stop the free shake offer and keep the 2-day free trial. Uncheck "Show Free Trial Popup" to hide the popup entirely.</p>
+
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <input
+              value={cmsData.trialPromo.badge}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, badge: e.target.value } }))}
+              placeholder="Badge text"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+            <input
+              value={cmsData.trialPromo.title}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, title: e.target.value } }))}
+              placeholder="Title (with shake)"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+            <input
+              value={cmsData.trialPromo.titleWithoutShake}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, titleWithoutShake: e.target.value } }))}
+              placeholder="Title (without shake)"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+            <input
+              value={cmsData.trialPromo.ctaText}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, ctaText: e.target.value } }))}
+              placeholder="CTA text (with shake)"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+            <input
+              value={cmsData.trialPromo.ctaTextWithoutShake}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, ctaTextWithoutShake: e.target.value } }))}
+              placeholder="CTA text (without shake)"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+          </div>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <textarea
+              rows={3}
+              value={cmsData.trialPromo.description}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, description: e.target.value } }))}
+              placeholder="Description (with shake)"
+              className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
+            />
+            <textarea
+              rows={3}
+              value={cmsData.trialPromo.descriptionWithoutShake}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, trialPromo: { ...prev.trialPromo, descriptionWithoutShake: e.target.value } }))}
+              placeholder="Description (without shake)"
               className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange"
             />
           </div>

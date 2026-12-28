@@ -26,6 +26,18 @@ export type FeaturedEvent = {
   ctaText: string;
 };
 
+export type TrialPromo = {
+  enabled: boolean;
+  includeShake: boolean;
+  badge: string;
+  title: string;
+  titleWithoutShake: string;
+  description: string;
+  descriptionWithoutShake: string;
+  ctaText: string;
+  ctaTextWithoutShake: string;
+};
+
 export type SmtpProvider =
   | "gmail"
   | "zoho"
@@ -87,6 +99,7 @@ export type CmsData = {
   pricingPlans: Plan[];
   batchTimings: BatchTimings;
   featuredEvent: FeaturedEvent;
+  trialPromo: TrialPromo;
   lapPlans: LapPlan[];
   personalTraining: PersonalTraining;
   emailSettings: EmailSettings;
@@ -95,31 +108,52 @@ export type CmsData = {
 
 export const defaultPlans: Plan[] = [
   {
-    name: "1 Month",
-    price: "2,500",
-    features: ["All Gym Access", "Group Classes", "FREE Daily Energy Booster! 🥤"],
-    attendance: "Physical Attendance",
+    name: "15 Days",
+    price: "2,000",
+    features: ["Studio Group Training", "15 consecutive calendar days", "Period-based membership"],
+    attendance: "Studio Group Training",
     highlight: false,
   },
   {
-    name: "3 Months",
-    price: "7,000",
-    features: ["All Gym Access", "Group Classes", "FREE Daily Energy Booster! 🥤", "Save ₹500 vs monthly"],
-    attendance: "Physical Attendance",
+    name: "Monthly",
+    price: "3,000",
+    features: ["Studio Group Training", "1 month validity", "Period-based membership"],
+    attendance: "Studio Group Training",
     highlight: false,
   },
   {
-    name: "6 Months",
-    price: "13,000",
-    features: ["All Gym Access", "Group Classes", "FREE Daily Energy Booster! 🥤", "Personalized Goal Setting", "Best Value for results!"],
-    attendance: "Physical Attendance",
+    name: "Quarterly",
+    price: "7,500",
+    features: ["Studio Group Training", "3 months validity", "Save ₹1,500 vs monthly"],
+    attendance: "Studio Group Training",
+    highlight: false,
+  },
+  {
+    name: "Half-Yearly",
+    price: "14,000",
+    features: ["Studio Group Training", "6 months validity", "Save ₹4,000 vs monthly", "Best Value"],
+    attendance: "Studio Group Training",
     highlight: true,
   },
   {
-    name: "Online Class",
-    price: "1,800",
-    features: ["Live Online Sessions", "Coach-Guided Workouts", "Single Online Membership Plan"],
-    attendance: "Online Attendance",
+    name: "Online Monthly",
+    price: "2,500",
+    features: ["Live Online Sessions", "Coach-Guided Workouts", "1 month validity"],
+    attendance: "Online Group Training",
+    highlight: false,
+  },
+  {
+    name: "Online Quarterly",
+    price: "6,000",
+    features: ["Live Online Sessions", "Coach-Guided Workouts", "3 months validity", "Save ₹1,500 vs monthly"],
+    attendance: "Online Group Training",
+    highlight: false,
+  },
+  {
+    name: "Online Half-Yearly",
+    price: "10,000",
+    features: ["Live Online Sessions", "Coach-Guided Workouts", "6 months validity", "Save ₹5,000 vs monthly"],
+    attendance: "Online Group Training",
     highlight: false,
   },
 ];
@@ -141,6 +175,20 @@ export const defaultFeaturedEvent: FeaturedEvent = {
   offerings: [],
   products: [],
   ctaText: "Contact Us",
+};
+
+export const defaultTrialPromo: TrialPromo = {
+  enabled: true,
+  includeShake: true,
+  badge: "Limited Offer",
+  title: "Free 2-Day Trial + Shake",
+  titleWithoutShake: "Free 2-Day Trial",
+  description:
+    "We are offering a 2-day free trial + 1 complimentary shake. Fill the trial form to register and visit the club without any calls.",
+  descriptionWithoutShake:
+    "We are offering a 2-day free trial. Fill the trial form to register and visit the club without any calls.",
+  ctaText: "Claim Free Trial + Shake",
+  ctaTextWithoutShake: "Claim Free Trial",
 };
 
 export const defaultLapPlans: LapPlan[] = [
@@ -307,6 +355,7 @@ export function normalizeCmsData(input: unknown): CmsData {
       pricingPlans: defaultPlans,
       batchTimings: defaultBatchTimings,
       featuredEvent: defaultFeaturedEvent,
+      trialPromo: defaultTrialPromo,
       lapPlans: defaultLapPlans,
       personalTraining: defaultPersonalTraining,
       emailSettings: defaultEmailSettings,
@@ -352,6 +401,19 @@ export function normalizeCmsData(input: unknown): CmsData {
     offerings: toStringArray(eventRaw.offerings),
     products: toStringArray(eventRaw.products),
     ctaText: String(eventRaw.ctaText ?? defaultFeaturedEvent.ctaText),
+  };
+
+  const promoRaw = (data.trialPromo ?? {}) as Record<string, unknown>;
+  const trialPromo: TrialPromo = {
+    enabled: promoRaw.enabled === undefined ? defaultTrialPromo.enabled : Boolean(promoRaw.enabled),
+    includeShake: promoRaw.includeShake === undefined ? defaultTrialPromo.includeShake : Boolean(promoRaw.includeShake),
+    badge: String(promoRaw.badge ?? defaultTrialPromo.badge),
+    title: String(promoRaw.title ?? defaultTrialPromo.title),
+    titleWithoutShake: String(promoRaw.titleWithoutShake ?? defaultTrialPromo.titleWithoutShake),
+    description: String(promoRaw.description ?? defaultTrialPromo.description),
+    descriptionWithoutShake: String(promoRaw.descriptionWithoutShake ?? defaultTrialPromo.descriptionWithoutShake),
+    ctaText: String(promoRaw.ctaText ?? defaultTrialPromo.ctaText),
+    ctaTextWithoutShake: String(promoRaw.ctaTextWithoutShake ?? defaultTrialPromo.ctaTextWithoutShake),
   };
 
   const lapPlans: LapPlan[] = Array.isArray(data.lapPlans)
@@ -435,6 +497,7 @@ export function normalizeCmsData(input: unknown): CmsData {
       },
     },
     featuredEvent,
+    trialPromo,
     lapPlans: lapPlans.length > 0 ? lapPlans : defaultLapPlans,
     personalTraining,
     emailSettings,
