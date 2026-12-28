@@ -597,52 +597,25 @@ export default function Home() {
               Simple, transparent pricing with no hidden fees. Choose your plan and start your fitness journey today!
           </p>
 
-          <div className="mt-8 grid gap-6 md:grid-cols-2 xl:grid-cols-4">
-            {membershipPlans.map((plan, index) => (
-              <motion.div
-                key={plan.name}
-                initial={{ opacity: 0, y: 24 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, amount: 0.3 }}
-                transition={{ duration: 0.45, delay: index * 0.1 }}
-                className={`relative rounded-3xl border p-8 transition duration-300 hover:-translate-y-1 ${
-                  plan.highlight
-                    ? "scale-105 border-[#ff7d00] bg-zinc-900 shadow-[0_0_24px_rgba(255,125,0,0.22)]"
-                    : "border-zinc-800 bg-zinc-900/30 hover:border-[#ff7d00]/60"
-                }`}
-              >
-                {plan.highlight && (
-                  <span className="absolute -top-4 left-1/2 -translate-x-1/2 rounded-full bg-brand-orange px-4 py-1 text-xs font-bold uppercase tracking-wide text-black">
-                    Best Value
-                  </span>
-                )}
-                <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-brand-orange">
-                  {plan.attendance}
-                </p>
-                <h3 className="text-xl font-bold text-white">{plan.name}</h3>
-                <div className="my-4 flex items-baseline gap-1 text-white">
-                  <span className="font-display text-4xl text-brand-orange">₹{plan.price}</span>
-                </div>
-                <ul className="mb-8 space-y-3">
-                  {plan.features.map((f) => (
-                    <li key={f} className="flex items-center gap-3 text-zinc-300">
-                      <CheckCircle2 size={17} className="shrink-0 text-brand-orange" />
-                      <span className="text-sm">{f}</span>
-                    </li>
-                  ))}
-                </ul>
-                <button
-                  onClick={() => setSelectedPlan(plan)}
-                  className={`w-full rounded-xl py-3.5 font-bold transition-all ${
-                    plan.highlight
-                      ? "bg-brand-orange text-black hover:brightness-110"
-                      : "bg-zinc-800 text-white hover:bg-zinc-700"
-                  }`}
-                >
-                  Select Plan
-                </button>
-              </motion.div>
-            ))}
+          <div className="mt-8 space-y-10">
+            <div>
+              <h3 className="mb-4 text-center font-display text-2xl uppercase tracking-wide text-white">
+                Studio <span className="text-brand-orange">Group Training</span>
+              </h3>
+              <PlanPurchase types={["studio_group"]} purchaseType="workout" ctaLabel="Join Now" variant="dark" />
+            </div>
+            <div>
+              <h3 className="mb-4 text-center font-display text-2xl uppercase tracking-wide text-white">
+                Online <span className="text-brand-orange">Group Training</span>
+              </h3>
+              <PlanPurchase types={["online_group"]} purchaseType="workout" ctaLabel="Join Now" variant="dark" />
+            </div>
+            <div>
+              <h3 className="mb-4 text-center font-display text-2xl uppercase tracking-wide text-white">
+                Personal <span className="text-brand-orange">Training</span>
+              </h3>
+              <PlanPurchase types={["studio_personal", "online_personal"]} purchaseType="workout" ctaLabel="Join Now" variant="dark" />
+            </div>
           </div>
         </motion.section>
 
