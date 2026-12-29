@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
@@ -14,6 +14,18 @@ export default function EnquiryPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [whatsappNumber, setWhatsappNumber] = useState("919158243377");
+  const [waLink, setWaLink] = useState("");
+
+  useEffect(() => {
+    fetch("/api/cms")
+      .then((r) => r.json())
+      .then((d) => {
+        const num = String(d?.data?.whatsappNumber || "").replace(/\D/g, "");
+        if (num.length >= 10) setWhatsappNumber(num);
+      })
+      .catch(() => {});
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,6 +44,12 @@ export default function EnquiryPage() {
         setError(data?.message || "Unable to submit enquiry.");
         return;
       }
+      const msg = encodeURIComponent(
+        `Hi Coach Sayali! 🔥\n\nNew *Enquiry* from Wani's Club Level Up.\n\n*Name:* ${fullName.trim()}\n*Mobile:* ${mobile.trim() || "Not provided"}\n*Email:* ${email.trim() || "Not provided"}\n*Fitness Goal:* ${goal}\n*Message:* ${message.trim() || "None"}\n\nPlease follow up.`
+      );
+      const link = `https://wa.me/${whatsappNumber}?text=${msg}`;
+      setWaLink(link);
+      window.open(link, "_blank");
       setDone(true);
     } catch {
       setError("Network error. Please try again.");
@@ -54,17 +72,28 @@ export default function EnquiryPage() {
             <div className="py-6 text-center">
               <p className="text-4xl">✅</p>
               <p className="mt-3 text-lg font-semibold text-white">Thank you! Your enquiry has been received.</p>
-              <p className="mt-2 text-sm text-zinc-400">Our team will contact you shortly.</p>
+              <p className="mt-2 text-sm text-zinc-400">Our team will contact you shortly. You can also send your details on WhatsApp.</p>
+              {waLink ? (
+                <a
+                  href={waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 font-bold text-black transition hover:brightness-110"
+                >
+                  Send on WhatsApp
+                </a>
+              ) : null}
               <button
                 onClick={() => {
                   setDone(false);
+                  setWaLink("");
                   setFullName("");
                   setMobile("");
                   setEmail("");
                   setGoal("Weight Loss");
                   setMessage("");
                 }}
-                className="mt-5 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-200 hover:bg-zinc-700"
+                className="mt-3 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-200 hover:bg-zinc-700"
               >
                 Send another enquiry
               </button>

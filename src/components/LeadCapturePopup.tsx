@@ -18,6 +18,18 @@ export default function LeadCapturePopup() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState(false);
+  const [whatsappNumber, setWhatsappNumber] = useState("919158243377");
+  const [waLink, setWaLink] = useState("");
+
+  useEffect(() => {
+    fetch("/api/cms")
+      .then((r) => r.json())
+      .then((d) => {
+        const num = String(d?.data?.whatsappNumber || "").replace(/\D/g, "");
+        if (num.length >= 10) setWhatsappNumber(num);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     if (!pathname) return;
@@ -62,6 +74,12 @@ export default function LeadCapturePopup() {
         setError(data?.message || "Unable to submit enquiry.");
         return;
       }
+      const msg = encodeURIComponent(
+        `Hi Coach Sayali! 🔥\n\nNew *Enquiry* from Wani's Club Level Up.\n\n*Name:* ${fullName.trim()}\n*Mobile:* ${mobile.trim() || "Not provided"}\n*Email:* ${email.trim() || "Not provided"}\n*Fitness Goal:* ${goal}\n*Message:* ${message.trim() || "None"}\n\nPlease follow up.`
+      );
+      const link = `https://wa.me/${whatsappNumber}?text=${msg}`;
+      setWaLink(link);
+      window.open(link, "_blank");
       setDone(true);
     } catch {
       setError("Network error. Please try again.");
@@ -89,7 +107,18 @@ export default function LeadCapturePopup() {
           <div className="py-4 text-center">
             <p className="text-4xl">✅</p>
             <p className="mt-3 text-lg font-semibold text-white">Thank you! We&apos;ll contact you shortly.</p>
-            <button onClick={close} className="mt-5 w-full rounded-xl bg-brand-orange px-4 py-3 font-bold text-black">Close</button>
+            <p className="mt-2 text-sm text-zinc-400">You can also send your enquiry details to us on WhatsApp.</p>
+            {waLink ? (
+              <a
+                href={waLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-4 py-3 font-bold text-black transition hover:brightness-110"
+              >
+                Send on WhatsApp
+              </a>
+            ) : null}
+            <button onClick={close} className="mt-3 w-full rounded-xl bg-zinc-800 px-4 py-3 font-semibold text-zinc-200">Close</button>
           </div>
         ) : (
           <form onSubmit={submit} className="space-y-3">
