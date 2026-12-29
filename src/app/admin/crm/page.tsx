@@ -371,6 +371,35 @@ function LeadDetail({
   const [followUpDate, setFollowUpDate] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [waMessage, setWaMessage] = useState(`Hi ${lead.full_name}, thanks for your interest in Wani's Club Level Up! Let us know if you'd like to know more about our memberships and plans.`);
+  const [waSending, setWaSending] = useState(false);
+  const [waStatus, setWaStatus] = useState("");
+
+  const sendWhatsApp = async () => {
+    if (!lead.mobile) {
+      setWaStatus("No mobile number on this lead.");
+      return;
+    }
+    if (!waMessage.trim()) {
+      setWaStatus("Write a message first.");
+      return;
+    }
+    setWaSending(true);
+    setWaStatus("");
+    try {
+      const res = await fetch("/api/admin/whatsapp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, phone: lead.mobile, message: waMessage.trim() }),
+      });
+      const d = await res.json();
+      setWaStatus(d?.ok ? "Message sent on WhatsApp." : d?.message || "Failed to send.");
+    } catch {
+      setWaStatus("Network error.");
+    } finally {
+      setWaSending(false);
+    }
+  };
 
   const loadNotes = useCallback(async () => {
     setLoading(true);
@@ -438,6 +467,18 @@ function LeadDetail({
           <p className="flex items-center gap-2 text-zinc-300"><Target size={14} className="text-brand-orange" /> Goal: {lead.goal || "—"}</p>
           {lead.message ? <p className="text-zinc-400">Message: {lead.message}</p> : null}
           <p className="text-xs text-zinc-500">Created {lead.created_at}</p>
+        </div>
+
+        <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
+          <h4 className="text-sm font-bold uppercase tracking-wide text-zinc-200">Send WhatsApp</h4>
+          <textarea value={waMessage} onChange={(e) => setWaMessage(e.target.value)} rows={3} className="mt-2 w-full rounded-xl border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange" />
+          <div className="mt-2 flex items-center gap-2">
+            <button onClick={sendWhatsApp} disabled={waSending} className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3 py-2 text-xs font-bold text-black disabled:opacity-60">
+              {waSending ? "Sending..." : "Send on WhatsApp"}
+            </button>
+            {lead.mobile ? <a href={`https://wa.me/${String(lead.mobile).replace(/\D/g, "").length === 10 ? "91" + String(lead.mobile).replace(/\D/g, "") : String(lead.mobile).replace(/\D/g, "")}?text=${encodeURIComponent(waMessage)}`} target="_blank" rel="noopener noreferrer" className="text-xs text-zinc-400 underline">Open WhatsApp Web instead</a> : null}
+          </div>
+          {waStatus ? <p className="mt-2 text-xs text-zinc-300">{waStatus}</p> : null}
         </div>
 
         <div className="mt-4">

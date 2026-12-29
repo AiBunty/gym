@@ -177,6 +177,28 @@ export default function AdminMembersPage() {
     );
   }, [members, search]);
 
+  const sendWhatsAppSub = async (s: Subscription) => {
+    if (!s.mobile) {
+      setMessage("No mobile number for this member.");
+      return;
+    }
+    const expired = Number(s.days_left ?? 1) < 0 || String(s.status).toUpperCase() === "EXPIRED";
+    const text = expired
+      ? `Hi ${s.member_name}, your ${s.plan_name} membership at Wani's Club Level Up expired on ${s.expiry_date}. Please renew to continue your fitness journey.`
+      : `Hi ${s.member_name}, your ${s.plan_name} membership at Wani's Club Level Up expires on ${s.expiry_date}. Please renew to continue your fitness journey.`;
+    try {
+      const res = await fetch("/api/admin/whatsapp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, phone: s.mobile, message: text }),
+      });
+      const d = await res.json();
+      setMessage(d?.ok ? "WhatsApp reminder sent." : d?.message || "Failed to send WhatsApp.");
+    } catch {
+      setMessage("Network error.");
+    }
+  };
+
   if (checking) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-white">
@@ -360,6 +382,7 @@ export default function AdminMembersPage() {
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1">
                         <button onClick={async () => { const d = await adminAction(token, "renewMemberSubscription", { subscriptionId: s.subscription_id, plan: {} }); setMessage(d.message || (d.ok ? "Renewed." : "Failed.")); loadAll(token); }} className="rounded-lg bg-brand-orange px-2 py-1 text-xs font-bold text-black">Renew</button>
+                        <button onClick={() => sendWhatsAppSub(s)} className="rounded-lg border border-emerald-500/60 px-2 py-1 text-xs text-emerald-300">WhatsApp</button>
                         {s.status === "CANCELLED" ? (
                           <button onClick={async () => { const d = await adminAction(token, "updateSubscriptionStatus", { subscriptionId: s.subscription_id, status: "ACTIVE" }); setMessage(d.message || "Updated."); loadAll(token); }} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">Reactivate</button>
                         ) : (

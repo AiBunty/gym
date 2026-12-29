@@ -740,6 +740,8 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await getReports(payload.type !== undefined ? str(payload.type) : undefined) };
       case "getMemberDashboard":
         return { ok: true, status: 200, data: await getMemberDashboard(str(payload.memberId)) };
+      case "getInvoice":
+        return { ok: true, status: 200, data: await getInvoiceRow(str(payload.invoiceId)) };
       default:
         return null;
     }
@@ -1695,3 +1697,12 @@ async function getMemberDashboard(memberId: string) {
   return { ok: true, member: m[0], workoutMemberships: wm, nutritionSubscriptions: ns, combos: cs, payments: pay };
 }
 
+
+function getInvoiceRow(invoiceId: string) { return getInvoiceImpl(invoiceId); }
+async function getInvoiceImpl(invoiceId: string) {
+  const inv = await rows("SELECT * FROM invoices WHERE invoice_id = ? LIMIT 1", [str(invoiceId)]);
+  if (!inv.length) return { ok: false, message: "Invoice not found." };
+  const items = await rows("SELECT * FROM invoice_items WHERE invoice_id = ? ORDER BY rowid", [str(invoiceId)]);
+  const member = await rows("SELECT * FROM members WHERE member_id = ? LIMIT 1", [str(inv[0].member_id)]);
+  return { ok: true, invoice: inv[0], items, member: member[0] || {} };
+}
