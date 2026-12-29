@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
+import { sendSubmissionEmails } from "@/lib/email";
 
 const ALLOWED_ACTIONS = new Set([
   "listPackagesAdmin",
@@ -49,6 +50,26 @@ export async function POST(request: NextRequest) {
     if (!result.ok) {
       return NextResponse.json({ ok: false, message: String(result.data.message || "Request failed.") }, { status: result.status });
     }
+
+    if (action === "createLead" && result.data.ok && !result.data.duplicate) {
+      try {
+        await sendSubmissionEmails({
+          formType: "lead",
+          submittedAt: new Date().toISOString(),
+          name: String(body.fullName ?? body.name ?? "").trim(),
+          email: String(body.email ?? "").trim(),
+          phone: String(body.mobile ?? body.phone ?? "").trim(),
+          program: "Website Enquiry",
+          planName: "Not specified",
+          planPrice: "Not specified",
+          goal: String(body.goal ?? "").trim(),
+          notes: String(body.message ?? "").trim(),
+        });
+      } catch (mailError) {
+        console.error("Admin lead email error:", mailError);
+      }
+    }
+
     return NextResponse.json(result.data);
   } catch (error) {
     console.error("Admin action error:", error);

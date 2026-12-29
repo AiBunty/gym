@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, RefreshCw, Phone, Mail, Target, X, CalendarClock, StickyNote, Plus } from "lucide-react";
+import { Loader2, RefreshCw, Phone, Mail, Target, X, CalendarClock, StickyNote, Plus, Download } from "lucide-react";
 
 type StageKey = "ENQUIRY" | "REGISTERED" | "INTERESTED" | "CONFUSED" | "NOT_INTERESTED";
 
@@ -60,6 +60,7 @@ export default function AdminCrmPage() {
   const [dragOverStage, setDragOverStage] = useState<StageKey | null>(null);
   const [selected, setSelected] = useState<Lead | null>(null);
   const [showNewLead, setShowNewLead] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem("admin_token");
@@ -118,6 +119,35 @@ export default function AdminCrmPage() {
     );
   }, [leads, search]);
 
+  const exportExcel = async () => {
+    setExporting(true);
+    setMessage("");
+    try {
+      const res = await fetch("/api/admin/crm-export", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) {
+        setMessage("Export failed.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `crm-leads-${new Date().toISOString().slice(0, 10)}.xls`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setMessage("Export failed.");
+    } finally {
+      setExporting(false);
+    }
+  };
+
   if (checking) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-white">
@@ -142,6 +172,9 @@ export default function AdminCrmPage() {
               className="rounded-xl border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange"
             />
             <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
+            <button onClick={exportExcel} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-60">
+              {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Export Excel
+            </button>
             <button onClick={() => setShowNewLead(true)} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-4 py-2 text-sm font-bold text-black hover:brightness-110">
               <Plus size={16} /> New Lead
             </button>

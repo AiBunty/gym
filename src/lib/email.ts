@@ -132,6 +132,7 @@ function normalizeFormType(formType: string): SubmissionEmailContext["formType"]
 function resolveFormLabel(formType: string): string {
   const normalized = normalizeFormType(formType);
   if (normalized === "trial") return "2-Day Trial";
+  if (normalized === "lead") return "Lead Enquiry";
   if (normalized === "plan_enquiry") return "Membership Plan Enquiry";
   if (normalized === "personal_training") return "Personal Training Enquiry";
   if (normalized === "weight_loss_program") return "LAP / Weight Loss Program";
@@ -201,6 +202,21 @@ function usingGlobalDefaultTemplates(emailTemplates: EmailTemplates): boolean {
 function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate {
   const formType = normalizeFormType(context.formType);
   const formLabel = resolveFormLabel(context.formType);
+
+  if (formType === "lead") {
+    return {
+      userSubject: "We received your enquiry - Wani's Club Level Up",
+      userText:
+        "Hi {{name}}, thank you for reaching out to Wani's Club Level Up. We have received your enquiry and our team will contact you shortly. Goal: {{goal}}. Message: {{notes}}.",
+      userHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">Wani's Club Level Up</div><div style=\"padding:20px;color:#e4e4e7\"><h2 style=\"margin:0 0 10px 0;color:#fff\">Hi {{name}}, your enquiry is received</h2><p style=\"margin:0 0 8px 0\">Goal: <b>{{goal}}</b></p><p style=\"margin:0 0 8px 0\">Message: {{notes}}</p><p style=\"margin:0;color:#a1a1aa\">Our team will contact you shortly.</p></div></div></div>",
+      adminSubject: "New Lead Enquiry - {{name}}",
+      adminText:
+        "New lead: {{name}} | {{phone}} | {{email}} | Goal: {{goal}} | Message: {{notes}} | {{submittedAt}}",
+      adminHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">New Lead Enquiry</div><div style=\"padding:20px;color:#e4e4e7\"><p style=\"margin:0 0 8px 0\"><b>Name:</b> {{name}}</p><p style=\"margin:0 0 8px 0\"><b>Mobile:</b> {{phone}}</p><p style=\"margin:0 0 8px 0\"><b>Email:</b> {{email}}</p><p style=\"margin:0 0 8px 0\"><b>Goal:</b> {{goal}}</p><p style=\"margin:0 0 8px 0\"><b>Message:</b> {{notes}}</p><p style=\"margin:0;color:#a1a1aa\">Submitted at {{submittedAt}}</p></div></div></div>",
+    };
+  }
 
   if (formType === "trial") {
     return {
