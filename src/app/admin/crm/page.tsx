@@ -59,6 +59,7 @@ export default function AdminCrmPage() {
   const [search, setSearch] = useState("");
   const [dragOverStage, setDragOverStage] = useState<StageKey | null>(null);
   const [selected, setSelected] = useState<Lead | null>(null);
+  const [showNewLead, setShowNewLead] = useState(false);
 
   useEffect(() => {
     const stored = localStorage.getItem("admin_token");
@@ -141,6 +142,9 @@ export default function AdminCrmPage() {
               className="rounded-xl border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange"
             />
             <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
+            <button onClick={() => setShowNewLead(true)} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-4 py-2 text-sm font-bold text-black hover:brightness-110">
+              <Plus size={16} /> New Lead
+            </button>
             <button onClick={() => loadLeads(token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh
             </button>
@@ -232,7 +236,84 @@ export default function AdminCrmPage() {
           onSetStage={(stage) => moveLead(selected.lead_id, stage)}
         />
       ) : null}
+
+      {showNewLead ? (
+        <NewLeadModal
+          token={token}
+          onClose={() => setShowNewLead(false)}
+          onCreated={() => {
+            setShowNewLead(false);
+            loadLeads(token);
+          }}
+        />
+      ) : null}
     </main>
+  );
+}
+
+function NewLeadModal({ token, onClose, onCreated }: { token: string; onClose: () => void; onCreated: () => void }) {
+  const [fullName, setFullName] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
+  const [goal, setGoal] = useState("General Fitness");
+  const [message, setMessage] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const save = async () => {
+    if (!fullName.trim()) return setError("Name is required.");
+    if (!mobile.trim() && !email.trim()) return setError("Mobile or email is required.");
+    setSaving(true);
+    setError("");
+    try {
+      const d = await adminAction(token, "createLead", {
+        fullName: fullName.trim(),
+        mobile: mobile.trim(),
+        email: email.trim(),
+        goal,
+        message: message.trim(),
+        source: "Admin / Manual",
+      });
+      if (d.ok === false) {
+        setError(d.message || "Failed to create lead.");
+        return;
+      }
+      onCreated();
+    } catch {
+      setError("Network error.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-950 p-6">
+        <div className="flex items-start justify-between">
+          <h3 className="text-xl font-bold text-white">New Lead</h3>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800" aria-label="Close"><X size={20} /></button>
+        </div>
+        <div className="mt-4 space-y-3">
+          <input required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Full name" className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <input value={mobile} onChange={(e) => setMobile(e.target.value)} inputMode="numeric" placeholder="Mobile number" className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+            <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+          </div>
+          <select value={goal} onChange={(e) => setGoal(e.target.value)} className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange">
+            <option>Weight Loss</option>
+            <option>Weight Gain</option>
+            <option>Weight Maintenance</option>
+            <option>General Fitness</option>
+            <option>Strength &amp; Conditioning</option>
+          </select>
+          <textarea rows={3} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Message / enquiry details" className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+          {error && <p className="text-sm text-red-400">{error}</p>}
+          <button onClick={save} disabled={saving} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-orange px-4 py-3 font-bold text-black disabled:opacity-60">
+            {saving ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} {saving ? "Saving..." : "Create Lead"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 

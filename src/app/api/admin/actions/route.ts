@@ -25,6 +25,7 @@ const ALLOWED_ACTIONS = new Set([
   "computeLateFee",
   "getMemberDashboard",
   "listLeads",
+  "createLead",
   "updateLeadStage",
   "addLeadNote",
   "listLeadNotes",

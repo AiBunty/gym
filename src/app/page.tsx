@@ -7,6 +7,7 @@ import FaqChatSection from "./FaqChat";
 import TrialOfferFormModal from "@/components/TrialOfferFormModal";
 import PlanPurchase from "@/components/PlanPurchase";
 import BackToTop from "@/components/BackToTop";
+import LeadCapturePopup from "@/components/LeadCapturePopup";
 import {
   defaultBatchTimings,
   defaultFeaturedEvent,
@@ -316,6 +317,15 @@ export default function Home() {
 
     if (Number.isFinite(lastDismissedAt) && Date.now() - lastDismissedAt < dismissCooldownMs) {
       return;
+    }
+
+    // Prioritise the lead-capture popup on first visit so only one popup appears.
+    try {
+      const leadSeen = Number(window.localStorage.getItem("leadCapturePopupSeenAt") || 0);
+      const leadEligible = !Number.isFinite(leadSeen) || leadSeen === 0 || Date.now() - leadSeen >= 12 * 60 * 60 * 1000;
+      if (leadEligible) return;
+    } catch {
+      // ignore storage errors
     }
 
     const timer = window.setTimeout(() => {
@@ -1071,6 +1081,7 @@ export default function Home() {
         includeShake={trialPromo.includeShake}
       />
       <BackToTop />
+      <LeadCapturePopup />
     </div>
   );
 }
