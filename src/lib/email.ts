@@ -28,6 +28,7 @@ export type SubmissionEmailContext = {
   targetWeight?: string;
   startDate?: string;
   endDate?: string;
+  attachments?: { filename: string; content: Buffer; contentType: string }[];
 };
 
 type ResolvedTemplate = {
@@ -124,6 +125,7 @@ function resolveFormLabel(formType: string): string {
   const normalized = normalizeFormType(formType);
   if (normalized === "trial") return "2-Day Trial";
   if (normalized === "lead") return "Lead Enquiry";
+  if (normalized === "admission") return "Member Admission";
   if (normalized === "plan_enquiry") return "Membership Plan Enquiry";
   if (normalized === "personal_training") return "Personal Training Enquiry";
   if (normalized === "weight_loss_program") return "LAP / Weight Loss Program";
@@ -232,6 +234,21 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
         "New lead: {{name}} | {{phone}} | {{email}} | Goal: {{goal}} | Message: {{notes}} | {{submittedAt}}",
       adminHtml:
         "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">New Lead Enquiry</div><div style=\"padding:20px;color:#e4e4e7\"><p style=\"margin:0 0 8px 0\"><b>Name:</b> {{name}}</p><p style=\"margin:0 0 8px 0\"><b>Mobile:</b> {{phone}}</p><p style=\"margin:0 0 8px 0\"><b>Email:</b> {{email}}</p><p style=\"margin:0 0 8px 0\"><b>Goal:</b> {{goal}}</p><p style=\"margin:0 0 8px 0\"><b>Message:</b> {{notes}}</p><p style=\"margin:0;color:#a1a1aa\">Submitted at {{submittedAt}}</p></div></div></div>",
+    };
+  }
+
+  if (formType === "admission") {
+    return {
+      userSubject: "Your Membership Admission Confirmation - Wani's Club Level Up",
+      userText:
+        "Hi {{name}}, welcome to Wani's Club Level Up! Your admission is confirmed. Plan: {{planName}}. Start: {{startDate}}. Expiry: {{endDate}}. Our team will guide you further. Your admission form PDF and photo copy are attached.",
+      userHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">Wani's Club Level Up</div><div style=\"padding:20px;color:#e4e4e7\"><h2 style=\"margin:0 0 10px 0;color:#fff\">Hi {{name}}, your admission is confirmed</h2><p style=\"margin:0 0 8px 0\">Plan: <b>{{planName}}</b></p><p style=\"margin:0 0 8px 0\">Start Date: {{startDate}}</p><p style=\"margin:0 0 8px 0\">Expiry Date: {{endDate}}</p><p style=\"margin:0;color:#a1a1aa\">Your admission form PDF (and uploaded documents/photo) are attached for your records.</p></div></div></div>",
+      adminSubject: "New Member Admission - {{name}}",
+      adminText:
+        "New admission: {{name}} | {{phone}} | {{email}} | Goal: {{goal}} | Plan: {{planName}} | Start: {{startDate}} | Expiry: {{endDate}} | {{submittedAt}}. Admission PDF, photo and documents attached.",
+      adminHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">New Member Admission</div><div style=\"padding:20px;color:#e4e4e7\"><p style=\"margin:0 0 8px 0\"><b>Name:</b> {{name}}</p><p style=\"margin:0 0 8px 0\"><b>Mobile:</b> {{phone}}</p><p style=\"margin:0 0 8px 0\"><b>Email:</b> {{email}}</p><p style=\"margin:0 0 8px 0\"><b>Goal:</b> {{goal}}</p><p style=\"margin:0 0 8px 0\"><b>Plan:</b> {{planName}}</p><p style=\"margin:0 0 8px 0\"><b>Start:</b> {{startDate}} &nbsp; <b>Expiry:</b> {{endDate}}</p><p style=\"margin:0;color:#a1a1aa\">Admission PDF, photo and uploaded documents are attached. Submitted at {{submittedAt}}</p></div></div></div>",
     };
   }
 
@@ -425,6 +442,7 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
       html: userContent.html,
       text: userContent.text,
       headers: buildHeaders(context.email),
+      attachments: context.attachments,
     });
     sent.push(context.email);
   }
@@ -456,6 +474,7 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
       html: adminContent.html,
       text: adminContent.text,
       headers: buildHeaders(adminRecipient),
+      attachments: context.attachments,
     });
     sent.push(...adminRecipients);
   }

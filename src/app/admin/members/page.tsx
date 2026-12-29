@@ -422,6 +422,9 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
   const [amountPaid, setAmountPaid] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("Cash");
   const [liability, setLiability] = useState(false);
+  const [liabilityAcceptedAt, setLiabilityAcceptedAt] = useState("");
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -443,6 +446,9 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
     if (!form.mobile.trim()) return setError("Mobile number is required.");
     if (!form.emergencyContactName.trim() || !form.emergencyContactPhone.trim()) return setError("Emergency contact name and phone are required.");
     if (!liability) return setError("Liability waiver acceptance is required.");
+    if (!photoFile) return setError("Please upload the member photo.");
+    if (photoFile.size > 3 * 1024 * 1024) return setError("Photo must be under 3 MB.");
+    if (documentFile && documentFile.size > 3 * 1024 * 1024) return setError("Document must be under 3 MB.");
     setSaving(true);
     try {
       const pkg = workoutPackages.find((p) => String(p.package_id) === packageId);
@@ -457,9 +463,20 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
         startDate,
         paymentMethod,
       } : null;
-      const d = await adminAction(token, "createAdmission", { ...form, liabilityAccepted: true, plan });
-      if (d.ok === false) {
-        setError(d.message || "Failed to create admission.");
+
+      const formData = new FormData();
+      formData.append("token", token);
+      formData.append(
+        "payload",
+        JSON.stringify({ ...form, liabilityAccepted: true, liabilityAcceptedAt: liabilityAcceptedAt || new Date().toISOString(), plan })
+      );
+      formData.append("photo", photoFile);
+      if (documentFile) formData.append("document", documentFile);
+
+      const res = await fetch("/api/admin/admissions", { method: "POST", body: formData });
+      const d = await res.json();
+      if (!res.ok || !d?.ok) {
+        setError(d?.message || "Failed to create admission.");
         return;
       }
       onCreated();
@@ -516,13 +533,47 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
           </select>
         </div>
 
-        <label className="mt-4 flex items-start gap-2 rounded-xl border border-zinc-700 bg-black/40 p-3 text-xs text-zinc-300">
-          <input type="checkbox" checked={liability} onChange={(e) => setLiability(e.target.checked)} className="mt-0.5" />
-          <span>
-            <ShieldCheck size={13} className="mr-1 inline text-brand-orange" />
-            I confirm the member accepts that participation in workouts is voluntary and Wani&apos;s Club Level Up is not liable for injuries or health issues arising during training, unless caused by gross negligence, and the member agrees to follow trainer instructions and disclose health conditions.
-          </span>
-        </label>
+        <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Photo &amp; Documents (emailed with admission PDF for records)</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-2">
+          <label className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300">
+            <span className="block font-semibold text-zinc-200">Member Photo * (image, max 3 MB)</span>
+            <input type="file" accept="image/*" onChange={(e) => setPhotoFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs text-zinc-400" />
+          </label>
+          <label className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300">
+            <span className="block font-semibold text-zinc-200">ID / Document (PDF or image, optional)</span>
+            <input type="file" accept="application/pdf,image/*" onChange={(e) => setDocumentFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs text-zinc-400" />
+          </label>
+        </div>
+
+        <div className="mt-4 rounded-xl border border-zinc-700 bg-black/40 p-4">
+          <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-brand-orange">
+            <ShieldCheck size={14} /> Admission Terms &amp; Liability Waiver
+          </p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-xs leading-relaxed text-zinc-300">
+            <li>Participation in workouts and activities is completely voluntary.</li>
+            <li>Wani&apos;s Club Level Up is not liable for any injury, health issue or loss arising during training, unless caused by gross negligence.</li>
+            <li>The member agrees to follow trainer instructions and complete warm-up/cool-down routines.</li>
+            <li>The member agrees to disclose relevant health conditions, injuries and allergies.</li>
+            <li>The member agrees to follow the club rules, etiquette and batch timings.</li>
+            <li>Membership fees are period-based, non-transferable and non-refundable subject to applicable law.</li>
+          </ul>
+          <button
+            type="button"
+            onClick={() => {
+              const next = !liability;
+              setLiability(next);
+              setLiabilityAcceptedAt(next ? new Date().toISOString() : "");
+            }}
+            className={`mt-3 inline-flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-bold transition ${
+              liability ? "bg-emerald-500 text-black" : "bg-brand-orange text-black hover:brightness-110"
+            }`}
+          >
+            {liability ? "✓ Agreed to the Admission Terms" : "I Agree"}
+          </button>
+          {liability && liabilityAcceptedAt ? (
+            <p className="mt-1 text-center text-[11px] text-zinc-400">Accepted on {new Date(liabilityAcceptedAt).toLocaleString("en-IN")}</p>
+          ) : null}
+        </div>
 
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
