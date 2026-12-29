@@ -557,6 +557,9 @@ function seedCmsSheet_(data) {
     ["pricingPlans", JSON.stringify(data.pricingPlans || [])],
     ["batchTimings", JSON.stringify(data.batchTimings || {})],
     ["featuredEvent", JSON.stringify(data.featuredEvent || {})],
+    ["trialPromo", JSON.stringify(data.trialPromo || getDefaultTrialPromo_())],
+    ["whatsappNumber", JSON.stringify(String(data.whatsappNumber || "919158243377").replace(/\D/g, ""))],
+    ["lapRegistrationEnabled", JSON.stringify(data.lapRegistrationEnabled !== false)],
     ["lapPlans", JSON.stringify(data.lapPlans || getDefaultLapPlans_())],
     ["personalTraining", JSON.stringify(data.personalTraining || {})],
     ["emailSettings", JSON.stringify(data.emailSettings || {})],
@@ -1645,6 +1648,7 @@ function ensureDatabaseMigrated2027_() {
   seedDefaultSettings2027_();
   seedPackagesMaster2027_();
   ensureSupportSheets_();
+  ensureCmsKeys2027_();
 }
 
 function seedDefaultSettings2027_() {
@@ -2853,4 +2857,70 @@ function getReports_(type) {
     : type === "combo" ? getTable_(COMBO_SUBSCRIPTIONS_SHEET_NAME)
     : getTable_(PAYMENTS_SHEET_NAME);
   return { ok: true, type: type || "payments", rows: t.rows.map(function (r) { return rowToObj_(t.headers, r); }) };
+}
+
+// ==================== 2027 CMS DEFAULTS MIGRATION ====================
+function getDefaultTrialPromo_() {
+  return {
+    enabled: true,
+    includeShake: true,
+    badge: "Limited Offer",
+    title: "Free 2-Day Trial + Shake",
+    titleWithoutShake: "Free 2-Day Trial",
+    description: "We are offering a 2-day free trial + 1 complimentary shake. Fill the trial form to register and visit the club without any calls.",
+    descriptionWithoutShake: "We are offering a 2-day free trial. Fill the trial form to register and visit the club without any calls.",
+    ctaText: "Claim Free Trial + Shake",
+    ctaTextWithoutShake: "Claim Free Trial",
+  };
+}
+
+function ensureCmsKeys2027_() {
+  const sheet = getOrCreateSheet_(CMS_SHEET_NAME, ["key", "value"]);
+  const lastRow = sheet.getLastRow();
+  const rows = lastRow >= 2 ? sheet.getRange(2, 1, lastRow - 1, 2).getValues() : [];
+  const map = {};
+  rows.forEach(function (row, idx) {
+    const key = String(row[0] || "").trim();
+    if (key) map[key] = { row: idx + 2, value: String(row[1] || "") };
+  });
+
+  const ensureKey = function (key, jsonValue) {
+    if (!(key in map)) {
+      sheet.appendRow([key, jsonValue]);
+      map[key] = { row: sheet.getLastRow(), value: jsonValue };
+    }
+  };
+
+  ensureKey("trialPromo", JSON.stringify(getDefaultTrialPromo_()));
+  ensureKey("whatsappNumber", JSON.stringify("919158243377"));
+  ensureKey("lapRegistrationEnabled", JSON.stringify(true));
+
+  // Ensure default admin notification email is present without touching SMTP credentials.
+  if (!("emailSettings" in map)) {
+    ensureKey("emailSettings", JSON.stringify({
+      enabled: false,
+      provider: "gmail",
+      host: "smtp.gmail.com",
+      port: 587,
+      secure: false,
+      user: "",
+      password: "",
+      fromName: "Wani's Club Level Up",
+      fromEmail: "",
+      adminNotifyEmails: ["sayaliwani97@gmail.com"],
+    }));
+  } else {
+    try {
+      const es = JSON.parse(map.emailSettings.value || "{}");
+      const emails = Array.isArray(es.adminNotifyEmails) ? es.adminNotifyEmails.map(function (e) { return String(e || "").trim(); }).filter(Boolean) : [];
+      const hasDefault = emails.some(function (e) { return String(e).toLowerCase() === "sayaliwani97@gmail.com"; });
+      if (!hasDefault) {
+        emails.push("sayaliwani97@gmail.com");
+        es.adminNotifyEmails = emails;
+        sheet.getRange(map.emailSettings.row, 2).setValue(JSON.stringify(es));
+      }
+    } catch (err) {
+      // leave existing emailSettings untouched if it cannot be parsed
+    }
+  }
 }
