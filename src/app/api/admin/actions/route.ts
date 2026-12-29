@@ -30,6 +30,15 @@ const ALLOWED_ACTIONS = new Set([
   "updateLeadStage",
   "addLeadNote",
   "listLeadNotes",
+  "createAdmission",
+  "listAdmissions",
+  "listMembershipPipeline",
+  "updateMemberPipeline",
+  "listMemberSubscriptions",
+  "createMemberSubscription",
+  "renewMemberSubscription",
+  "updateSubscriptionStatus",
+  "getMembershipSummary",
 ]);
 
 export async function POST(request: NextRequest) {

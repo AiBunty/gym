@@ -233,6 +233,33 @@ function doPost(e) {
     if (action === "unsubscribeEmail") {
       return jsonResponse_(unsubscribeEmail_(body.email, body.source));
     }
+    if (action === "createAdmission") {
+      return jsonResponse_(createAdmission_(body || {}));
+    }
+    if (action === "listAdmissions") {
+      return jsonResponse_(listAdmissions_());
+    }
+    if (action === "listMembershipPipeline") {
+      return jsonResponse_(listMembershipPipeline_());
+    }
+    if (action === "updateMemberPipeline") {
+      return jsonResponse_(updateMemberPipeline_(body.memberId, body.stage));
+    }
+    if (action === "listMemberSubscriptions") {
+      return jsonResponse_(listMemberSubscriptions_());
+    }
+    if (action === "createMemberSubscription") {
+      return jsonResponse_(createMemberSubscription_(body || {}));
+    }
+    if (action === "renewMemberSubscription") {
+      return jsonResponse_(renewMemberSubscription_(body.subscriptionId, body.plan || {}));
+    }
+    if (action === "updateSubscriptionStatus") {
+      return jsonResponse_(updateSubscriptionStatus_(body.subscriptionId, body.status));
+    }
+    if (action === "getMembershipSummary") {
+      return jsonResponse_(getMembershipSummary_());
+    }
 
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
@@ -2635,6 +2662,7 @@ function ensureSupportSheets_() {
     staffSheet.appendRow(["STF-00001", "sayaliwani97@gmail.com", "Sayali Wani", "SuperAdministrator", "true"]);
   }
   ensureCrmSheets_();
+  ensureMembershipSheets_();
 }
 
 function getStaffByEmail_(email) {
@@ -3084,4 +3112,320 @@ function listLeadNotes_(leadId) {
   }
   notes.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
   return { ok: true, notes: notes };
+}
+
+// ==================== ADMISSIONS + MEMBER SUBSCRIPTIONS ====================
+var ADMISSIONS_SHEET_NAME = "Admissions";
+var MEMBER_SUBSCRIPTIONS_SHEET_NAME = "Member_Subscriptions";
+
+function ensureMembershipSheets_() {
+  getOrCreateSheet_(ADMISSIONS_SHEET_NAME, ["admission_id", "member_id", "full_name", "mobile", "email", "dob", "gender", "address", "fitness_goal", "joining_date", "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation", "health_info", "liability_accepted", "liability_accepted_at", "admission_date", "created_at"]);
+  getOrCreateSheet_(MEMBER_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "plan_name", "duration_months", "duration_days", "start_date", "expiry_date", "fee_amount", "amount_paid", "payment_status", "status", "payment_method", "notes", "created_at", "updated_at"]);
+}
+
+function computeSubscriptionExpiry_(startYmd, durationMonths, durationDays) {
+  const start = parseYmd_(startYmd);
+  if (Number(durationDays) > 0) return formatYmd_(addDays_(start, Number(durationDays) - 1));
+  const months = Number(durationMonths) || 1;
+  return formatYmd_(addDays_(addMonthsClamped_(start, months), -1));
+}
+
+function deriveSubscriptionStatus_(expiryYmd) {
+  const today = ymdNowIst_();
+  if (String(expiryYmd) < today) return "EXPIRED";
+  const daysLeft = Math.floor((parseYmd_(expiryYmd).getTime() - parseYmd_(today).getTime()) / 86400000);
+  return daysLeft <= 7 ? "EXPIRING_SOON" : "ACTIVE";
+}
+
+function daysLeftUntil_(ymd) {
+  const today = ymdNowIst_();
+  return Math.floor((parseYmd_(ymd).getTime() - parseYmd_(today).getTime()) / 86400000);
+}
+
+function refreshSubscriptionStatuses_() {
+  const sheet = getOrCreateSheet_(MEMBER_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "plan_name", "duration_months", "duration_days", "start_date", "expiry_date", "fee_amount", "amount_paid", "payment_status", "status", "payment_method", "notes", "created_at", "updated_at"]);
+  const t = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+  const expiryCol = colIndex_(t.headers, "expiry_date");
+  const statusCol = colIndex_(t.headers, "status");
+  if (expiryCol === -1 || statusCol === -1) return;
+  for (var i = 0; i < t.rows.length; i++) {
+    const current = String(t.rows[i][statusCol] || "").toUpperCase();
+    if (current === "CANCELLED") continue;
+    const derived = deriveSubscriptionStatus_(t.rows[i][expiryCol]);
+    if (current !== derived) sheet.getRange(i + 2, statusCol + 1).setValue(derived);
+  }
+}
+
+function createMemberSubscriptionCore_(payload) {
+  const memberId = String(payload.memberId || "").trim();
+  if (!memberId) return { ok: false, message: "Member is required." };
+
+  let planName = String(payload.planName || "").trim();
+  let durationMonths = Number(payload.durationMonths || 0);
+  let durationDays = Number(payload.durationDays || 0);
+  let feeAmount = Number(payload.feeAmount || 0);
+
+  if (payload.packageId) {
+    const pkg = getPackageById_(payload.packageId);
+    if (pkg) {
+      if (!planName) planName = String(pkg.package_name || "");
+      if (!feeAmount) feeAmount = Number(pkg.final_price || 0);
+      if (!durationMonths && !durationDays) {
+        if (String(pkg.duration_unit) === "month") durationMonths = Number(pkg.duration_value) || 1;
+        else durationDays = Number(pkg.duration_value) || 30;
+      }
+    }
+  }
+
+  if (!planName) return { ok: false, message: "Plan name is required." };
+  if (!durationMonths && !durationDays) return { ok: false, message: "Plan duration is required." };
+
+  const startDate = String(payload.startDate || ymdNowIst_());
+  const expiryDate = computeSubscriptionExpiry_(startDate, durationMonths, durationDays);
+  const amountPaid = Number(payload.amountPaid != null ? payload.amountPaid : feeAmount);
+  const paymentStatus = amountPaid >= feeAmount ? "PAID" : (amountPaid > 0 ? "PARTIAL" : "PENDING");
+
+  const sheet = getOrCreateSheet_(MEMBER_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "plan_name", "duration_months", "duration_days", "start_date", "expiry_date", "fee_amount", "amount_paid", "payment_status", "status", "payment_method", "notes", "created_at", "updated_at"]);
+  const id = nextSequentialId_(sheet, 1, "LU-SUB-", 5);
+  const status = deriveSubscriptionStatus_(expiryDate);
+  sheet.appendRow([id, memberId, planName, durationMonths, durationDays, startDate, expiryDate, feeAmount, amountPaid, paymentStatus, status, String(payload.paymentMethod || "Cash"), String(payload.notes || ""), istNow_(), istNow_()]);
+  return { ok: true, subscriptionId: id, memberId: memberId, planName: planName, startDate: startDate, expiryDate: expiryDate, status: status, paymentStatus: paymentStatus };
+}
+
+function createMemberSubscription_(payload) {
+  ensureDatabaseMigrated2027_();
+  ensureMembershipSheets_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    return createMemberSubscriptionCore_(payload || {});
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function renewMemberSubscription_(subscriptionId, payload) {
+  ensureDatabaseMigrated2027_();
+  ensureMembershipSheets_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const t = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+    const i = findRowByField_(t, "subscription_id", subscriptionId);
+    if (i === -1) return { ok: false, message: "Subscription not found." };
+    const old = rowToObj_(t.headers, t.rows[i]);
+    const p = payload || {};
+    let startDate = String(p.startDate || "");
+    if (!startDate) {
+      const oldExpiry = String(old.expiry_date || "");
+      const today = ymdNowIst_();
+      startDate = oldExpiry && oldExpiry >= today ? formatYmd_(addDays_(parseYmd_(oldExpiry), 1)) : today;
+    }
+    return createMemberSubscriptionCore_({
+      memberId: old.member_id,
+      planName: p.planName || old.plan_name,
+      durationMonths: p.durationMonths != null ? p.durationMonths : old.duration_months,
+      durationDays: p.durationDays != null ? p.durationDays : old.duration_days,
+      feeAmount: p.feeAmount != null ? p.feeAmount : old.fee_amount,
+      amountPaid: p.amountPaid != null ? p.amountPaid : (p.feeAmount != null ? p.feeAmount : old.fee_amount),
+      startDate: startDate,
+      paymentMethod: p.paymentMethod || old.payment_method,
+      notes: p.notes || "Renewal",
+    });
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function updateSubscriptionStatus_(subscriptionId, status) {
+  ensureMembershipSheets_();
+  const allowed = ["ACTIVE", "CANCELLED"];
+  const st = String(status || "").toUpperCase();
+  if (allowed.indexOf(st) === -1) return { ok: false, message: "Invalid status." };
+  const sheet = getOrCreateSheet_(MEMBER_SUBSCRIPTIONS_SHEET_NAME, ["subscription_id", "member_id", "plan_name", "duration_months", "duration_days", "start_date", "expiry_date", "fee_amount", "amount_paid", "payment_status", "status", "payment_method", "notes", "created_at", "updated_at"]);
+  const t = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+  const i = findRowByField_(t, "subscription_id", subscriptionId);
+  if (i === -1) return { ok: false, message: "Subscription not found." };
+  const finalStatus = st === "CANCELLED" ? "CANCELLED" : deriveSubscriptionStatus_(t.rows[i][colIndex_(t.headers, "expiry_date")]);
+  sheet.getRange(i + 2, colIndex_(t.headers, "status") + 1).setValue(finalStatus);
+  sheet.getRange(i + 2, colIndex_(t.headers, "updated_at") + 1).setValue(istNow_());
+  return { ok: true, message: "Subscription status updated to " + finalStatus + "." };
+}
+
+function createAdmission_(payload) {
+  ensureDatabaseMigrated2027_();
+  ensureMembershipSheets_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const fullName = String(payload.fullName || payload.name || "").trim();
+    const mobile = normalizeMobile_(payload.mobile || payload.phone);
+    const email = normalizeEmail_(payload.email);
+    if (!fullName) return { ok: false, message: "Full name is required." };
+    if (!mobile) return { ok: false, message: "Mobile number is required." };
+    const accepted = payload.liabilityAccepted === true || String(payload.liabilityAccepted) === "true";
+    if (!accepted) return { ok: false, message: "Liability waiver must be accepted." };
+    const emName = String(payload.emergencyContactName || "").trim();
+    const emPhone = normalizeMobile_(payload.emergencyContactPhone);
+    if (!emName || !emPhone) return { ok: false, message: "Emergency contact name and phone are required." };
+
+    const member = upsertMember_({ fullName: fullName, email: email, mobile: mobile, fitnessGoal: payload.fitnessGoal || payload.goal || "General Fitness" });
+    const membersSheet = getOrCreateSheet_(MEMBERS_SHEET_NAME, ["member_id", "full_name", "mobile", "email", "joining_date", "fitness_goal", "member_status", "digital_portal_enabled", "email_verified", "email_notifications_enabled", "created_at", "updated_at"]);
+    const mt = getTable_(MEMBERS_SHEET_NAME);
+    const mi = findRowByField_(mt, "member_id", member.memberId);
+    const joiningDate = String(payload.joiningDate || ymdNowIst_());
+    if (mi !== -1) {
+      membersSheet.getRange(mi + 2, colIndex_(mt.headers, "joining_date") + 1).setValue(joiningDate);
+      membersSheet.getRange(mi + 2, colIndex_(mt.headers, "member_status") + 1).setValue("ACTIVE");
+      membersSheet.getRange(mi + 2, colIndex_(mt.headers, "updated_at") + 1).setValue(istNow_());
+    }
+
+    const admSheet = getOrCreateSheet_(ADMISSIONS_SHEET_NAME, ["admission_id", "member_id", "full_name", "mobile", "email", "dob", "gender", "address", "fitness_goal", "joining_date", "emergency_contact_name", "emergency_contact_phone", "emergency_contact_relation", "health_info", "liability_accepted", "liability_accepted_at", "admission_date", "created_at"]);
+    const admissionId = nextSequentialId_(admSheet, 1, "LU-ADM-", 5);
+    const now = istNow_();
+    admSheet.appendRow([admissionId, member.memberId, fullName, mobile, email, String(payload.dob || ""), String(payload.gender || ""), String(payload.address || ""), String(payload.fitnessGoal || payload.goal || ""), joiningDate, emName, emPhone, String(payload.emergencyContactRelation || ""), String(payload.healthInfo || ""), "true", now, String(payload.admissionDate || ymdNowIst_()), now]);
+
+    let subscription = null;
+    if (payload.plan && (payload.plan.planName || payload.plan.packageId || payload.plan.durationMonths || payload.plan.durationDays)) {
+      const subRes = createMemberSubscriptionCore_(Object.assign({}, payload.plan, { memberId: member.memberId, startDate: payload.plan.startDate || joiningDate }));
+      if (subRes.ok) subscription = subRes;
+    }
+
+    return { ok: true, admissionId: admissionId, memberId: member.memberId, subscription: subscription };
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function listAdmissions_() {
+  ensureMembershipSheets_();
+  const t = getTable_(ADMISSIONS_SHEET_NAME);
+  const items = t.rows.map(function (r) { return rowToObj_(t.headers, r); });
+  items.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+  return { ok: true, admissions: items };
+}
+
+function normalizePipelineStage_(v) {
+  const s = String(v || "").trim().toUpperCase().replace(/\s+/g, "_");
+  if (s === "ON_BREAK" || s === "BREAK" || s === "PAUSED") return "ON_BREAK";
+  if (s === "DISCONTINUED" || s === "INACTIVE" || s === "LEFT") return "DISCONTINUED";
+  return "ACTIVE";
+}
+
+function updateMemberPipeline_(memberId, stage) {
+  ensureMembershipSheets_();
+  if (!memberId) return { ok: false, message: "Member ID is required." };
+  const st = normalizePipelineStage_(stage);
+  const sheet = getOrCreateSheet_(MEMBERS_SHEET_NAME, ["member_id", "full_name", "mobile", "email", "joining_date", "fitness_goal", "member_status", "digital_portal_enabled", "email_verified", "email_notifications_enabled", "created_at", "updated_at"]);
+  const t = getTable_(MEMBERS_SHEET_NAME);
+  const i = findRowByField_(t, "member_id", memberId);
+  if (i === -1) return { ok: false, message: "Member not found." };
+  sheet.getRange(i + 2, colIndex_(t.headers, "member_status") + 1).setValue(st);
+  sheet.getRange(i + 2, colIndex_(t.headers, "updated_at") + 1).setValue(istNow_());
+  appendAuditLog_("admin", "admin", "UPDATE_MEMBER_PIPELINE", "Member", memberId, String(t.rows[i][colIndex_(t.headers, "member_status")]), st, "");
+  return { ok: true, message: "Pipeline updated to " + st + "." };
+}
+
+function listMemberSubscriptions_() {
+  ensureMembershipSheets_();
+  refreshSubscriptionStatuses_();
+  const st = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+  const mt = getTable_(MEMBERS_SHEET_NAME);
+  const memberById = {};
+  for (var j = 0; j < mt.rows.length; j++) {
+    const m = rowToObj_(mt.headers, mt.rows[j]);
+    memberById[String(m.member_id)] = m;
+  }
+  const subs = st.rows.map(function (r) {
+    const obj = rowToObj_(st.headers, r);
+    const m = memberById[String(obj.member_id)] || {};
+    obj.member_name = m.full_name || "";
+    obj.mobile = m.mobile || "";
+    obj.email = m.email || "";
+    obj.days_left = obj.status === "CANCELLED" ? null : daysLeftUntil_(obj.expiry_date);
+    return obj;
+  });
+  subs.sort(function (a, b) { return String(a.expiry_date).localeCompare(String(b.expiry_date)); });
+  return { ok: true, subscriptions: subs };
+}
+
+function listMembershipPipeline_() {
+  ensureMembershipSheets_();
+  refreshSubscriptionStatuses_();
+  const mt = getTable_(MEMBERS_SHEET_NAME);
+  const st = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+  const at = getTable_(ADMISSIONS_SHEET_NAME);
+
+  const admissionsByMember = {};
+  for (var a = 0; a < at.rows.length; a++) {
+    const adm = rowToObj_(at.headers, at.rows[a]);
+    admissionsByMember[String(adm.member_id)] = adm; // latest wins
+  }
+  const subsByMember = {};
+  for (var s = 0; s < st.rows.length; s++) {
+    const sub = rowToObj_(st.headers, st.rows[s]);
+    const key = String(sub.member_id);
+    if (!subsByMember[key] || String(sub.expiry_date) > String(subsByMember[key].expiry_date)) {
+      subsByMember[key] = sub;
+    }
+  }
+
+  const members = mt.rows.map(function (r) {
+    const m = rowToObj_(mt.headers, r);
+    const adm = admissionsByMember[String(m.member_id)] || {};
+    const sub = subsByMember[String(m.member_id)] || null;
+    return {
+      member_id: m.member_id,
+      full_name: m.full_name,
+      mobile: m.mobile,
+      email: m.email,
+      joining_date: m.joining_date,
+      fitness_goal: m.fitness_goal,
+      pipeline_status: normalizePipelineStage_(m.member_status),
+      emergency_contact_name: adm.emergency_contact_name || "",
+      emergency_contact_phone: adm.emergency_contact_phone || "",
+      liability_accepted: adm.liability_accepted || "",
+      subscription_id: sub ? sub.subscription_id : "",
+      plan_name: sub ? sub.plan_name : "",
+      start_date: sub ? sub.start_date : "",
+      expiry_date: sub ? sub.expiry_date : "",
+      subscription_status: sub ? sub.status : "",
+      payment_status: sub ? sub.payment_status : "",
+      fee_amount: sub ? sub.fee_amount : "",
+      amount_paid: sub ? sub.amount_paid : "",
+      days_left: sub && sub.status !== "CANCELLED" ? daysLeftUntil_(sub.expiry_date) : "",
+    };
+  });
+  return { ok: true, members: members };
+}
+
+function getMembershipSummary_() {
+  ensureMembershipSheets_();
+  refreshSubscriptionStatuses_();
+  const st = getTable_(MEMBER_SUBSCRIPTIONS_SHEET_NAME);
+  const mt = getTable_(MEMBERS_SHEET_NAME);
+  let activeSubs = 0, expiringSoon = 0, expired = 0, collected = 0, outstanding = 0;
+  for (var i = 0; i < st.rows.length; i++) {
+    const sub = rowToObj_(st.headers, st.rows[i]);
+    const status = String(sub.status || "").toUpperCase();
+    if (status === "ACTIVE") activeSubs++;
+    else if (status === "EXPIRING_SOON") { activeSubs++; expiringSoon++; }
+    else if (status === "EXPIRED") expired++;
+    collected += Number(sub.amount_paid || 0);
+    outstanding += Math.max(0, Number(sub.fee_amount || 0) - Number(sub.amount_paid || 0));
+  }
+  let activeMembers = 0, onBreak = 0, discontinued = 0;
+  for (var j = 0; j < mt.rows.length; j++) {
+    const stage = normalizePipelineStage_(mt.rows[j][colIndex_(mt.headers, "member_status")]);
+    if (stage === "ON_BREAK") onBreak++;
+    else if (stage === "DISCONTINUED") discontinued++;
+    else activeMembers++;
+  }
+  return { ok: true, activeSubscriptions: activeSubs, expiringSoon: expiringSoon, expiredSubscriptions: expired, totalCollected: collected, outstanding: outstanding, activeMembers: activeMembers, onBreak: onBreak, discontinued: discontinued };
 }

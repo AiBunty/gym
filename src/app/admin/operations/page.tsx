@@ -141,6 +141,7 @@ export default function AdminOperationsPage() {
           <div className="flex gap-2">
             <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
             <a href="/admin/crm" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Lead CRM</a>
+            <a href="/admin/members" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Members</a>
             <button onClick={() => loadTab(tab, token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Reload
             </button>
