@@ -438,6 +438,7 @@ function getCmsData_() {
         ctaTextWithoutShake: "Claim Free Trial",
       },
       whatsappNumber: "919158243377",
+      lapRegistrationEnabled: true,
       lapPlans: getDefaultLapPlans_(),
       personalTraining: {
         enabled: true,
@@ -501,6 +502,22 @@ function getCmsData_() {
       products: [],
       ctaText: "",
     },
+    trialPromo: result.trialPromo || {
+      enabled: true,
+      includeShake: true,
+      badge: "Limited Offer",
+      title: "Free 2-Day Trial + Shake",
+      titleWithoutShake: "Free 2-Day Trial",
+      description: "We are offering a 2-day free trial + 1 complimentary shake. Fill the trial form to register and visit the club without any calls.",
+      descriptionWithoutShake: "We are offering a 2-day free trial. Fill the trial form to register and visit the club without any calls.",
+      ctaText: "Claim Free Trial + Shake",
+      ctaTextWithoutShake: "Claim Free Trial",
+    },
+    whatsappNumber: (function () {
+      const digits = result.whatsappNumber != null ? String(result.whatsappNumber).replace(/\D/g, "") : "";
+      return digits.length >= 10 ? digits : "919158243377";
+    })(),
+    lapRegistrationEnabled: result.lapRegistrationEnabled === undefined ? true : Boolean(result.lapRegistrationEnabled),
     lapPlans: Array.isArray(result.lapPlans) && result.lapPlans.length > 0 ? result.lapPlans : getLapPlansFromSheet_(),
     personalTraining: result.personalTraining || {
       enabled: true,
@@ -564,7 +581,8 @@ function saveCmsData_(data) {
     batchTimings: JSON.stringify(data.batchTimings || {}),
     featuredEvent: JSON.stringify(data.featuredEvent || {}),
     trialPromo: JSON.stringify(data.trialPromo || {}),
-    whatsappNumber: String(data.whatsappNumber || "919158243377"),
+    whatsappNumber: JSON.stringify(String(data.whatsappNumber || "919158243377").replace(/\D/g, "")),
+    lapRegistrationEnabled: JSON.stringify(data.lapRegistrationEnabled !== false),
     lapPlans: JSON.stringify(data.lapPlans || []),
     personalTraining: JSON.stringify(data.personalTraining || {}),
     emailSettings: JSON.stringify(data.emailSettings || {}),

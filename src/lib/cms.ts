@@ -101,6 +101,7 @@ export type CmsData = {
   featuredEvent: FeaturedEvent;
   trialPromo: TrialPromo;
   whatsappNumber: string;
+  lapRegistrationEnabled: boolean;
   lapPlans: LapPlan[];
   personalTraining: PersonalTraining;
   emailSettings: EmailSettings;
@@ -360,6 +361,7 @@ export function normalizeCmsData(input: unknown): CmsData {
       featuredEvent: defaultFeaturedEvent,
       trialPromo: defaultTrialPromo,
       whatsappNumber: defaultWhatsappNumber,
+      lapRegistrationEnabled: true,
       lapPlans: defaultLapPlans,
       personalTraining: defaultPersonalTraining,
       emailSettings: defaultEmailSettings,
@@ -422,6 +424,12 @@ export function normalizeCmsData(input: unknown): CmsData {
 
   const whatsappDigits = String(data.whatsappNumber ?? defaultWhatsappNumber).replace(/\D/g, "");
   const whatsappNumber = whatsappDigits.length >= 10 ? whatsappDigits : defaultWhatsappNumber;
+
+  const lreRaw = data.lapRegistrationEnabled;
+  const lapRegistrationEnabled =
+    lreRaw === undefined || lreRaw === null
+      ? true
+      : !(lreRaw === false || String(lreRaw).toLowerCase() === "false");
 
   const lapPlans: LapPlan[] = Array.isArray(data.lapPlans)
     ? (data.lapPlans as Array<Record<string, unknown>>)
@@ -506,6 +514,7 @@ export function normalizeCmsData(input: unknown): CmsData {
     featuredEvent,
     trialPromo,
     whatsappNumber,
+    lapRegistrationEnabled,
     lapPlans: lapPlans.length > 0 ? lapPlans : defaultLapPlans,
     personalTraining,
     emailSettings,

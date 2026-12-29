@@ -11,6 +11,7 @@ const defaultData: CmsData = {
   featuredEvent: defaultFeaturedEvent,
   trialPromo: defaultTrialPromo,
   whatsappNumber: defaultWhatsappNumber,
+  lapRegistrationEnabled: true,
   lapPlans: defaultLapPlans,
   personalTraining: defaultPersonalTraining,
   emailSettings: defaultEmailSettings,
@@ -25,6 +26,7 @@ type CmsSectionKey =
   | "featuredEvent"
   | "trialPromo"
   | "whatsappNumber"
+  | "lapRegistrationEnabled"
   | "emailSettings"
   | "emailTemplates";
 
@@ -36,6 +38,7 @@ const cmsSectionLabels: Record<CmsSectionKey, string> = {
   featuredEvent: "Featured Event",
   trialPromo: "Free Trial Popup",
   whatsappNumber: "WhatsApp Number",
+  lapRegistrationEnabled: "LAP Registration Toggle",
   emailSettings: "SMTP Settings",
   emailTemplates: "Email Templates",
 };
@@ -1759,6 +1762,30 @@ export default function AdminPage() {
           <a href="/admin/operations" className="mt-4 inline-flex items-center gap-2 rounded-xl bg-brand-orange px-4 py-2.5 text-sm font-bold text-black transition hover:brightness-110">
             Open Operations Center → Packages
           </a>
+        </section>
+
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl uppercase tracking-wide">LAP Registration Section</h2>
+            <button
+              type="button"
+              onClick={() => saveCms("lapRegistrationEnabled")}
+              disabled={isSaving || !hasUnsavedSection("lapRegistrationEnabled")}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-3 py-2 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+            >
+              {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {isSaving ? "Saving..." : "Save Toggle"}
+            </button>
+          </div>
+          {hasUnsavedSection("lapRegistrationEnabled") ? <p className="mt-2 text-xs text-amber-300">Unsaved changes in LAP Registration Toggle.</p> : null}
+          <label className="mt-4 inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-3 py-2.5 text-sm text-zinc-300">
+            <input
+              type="checkbox"
+              checked={cmsData.lapRegistrationEnabled}
+              onChange={(e) => setCmsData((prev) => ({ ...prev, lapRegistrationEnabled: e.target.checked }))}
+            />
+            Show LAP Registration section on homepage
+          </label>
+          <p className="mt-2 text-xs text-zinc-400">Turn this off to hide the LAP Program registration section (and its nav link) from the website.</p>
         </section>
 
         <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">

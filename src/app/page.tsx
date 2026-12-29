@@ -108,6 +108,7 @@ export default function Home() {
   const [featuredEvent, setFeaturedEvent] = useState<FeaturedEvent>(defaultFeaturedEvent);
   const [trialPromo, setTrialPromo] = useState<TrialPromo>(defaultTrialPromo);
   const [whatsappNumber, setWhatsappNumber] = useState<string>(defaultWhatsappNumber);
+  const [lapRegistrationEnabled, setLapRegistrationEnabled] = useState(true);
   const [personalTraining, setPersonalTraining] = useState<PersonalTraining>(defaultPersonalTraining);
   const [showFeaturedPopup, setShowFeaturedPopup] = useState(false);
   const [showProgramRegistration, setShowProgramRegistration] = useState(false);
@@ -132,7 +133,7 @@ export default function Home() {
     { label: "Combos", href: "#combos" },
     { label: "Chat", href: "#chat" },
     { label: "Location", href: "#location" },
-  ];
+  ].filter((link) => lapRegistrationEnabled || link.href !== "#lap");
 
   const pageLinks = [
     { label: "Nutrition", href: "/nutrition" },
@@ -156,7 +157,7 @@ export default function Home() {
   };
   const getLapCutoffTimestamp = (plan: LapPlan): number | null => {
     if (!plan.startDate) return null;
-    const start = new Date(`${plan.startDate}T00:00:00`).getTime();
+    const start = new Date(`${plan.startDate}T00:00:00+05:30`).getTime();
     if (Number.isNaN(start)) return null;
 
     const cutoffHours = Number(plan.registrationCutoffHours ?? 6);
@@ -167,6 +168,11 @@ export default function Home() {
     const cutoffTs = getLapCutoffTimestamp(plan);
     if (!cutoffTs) {
       return { cutoffTs: null as number | null, msLeft: 0, isClosed: !plan.registrationFormEnabled, isEndingSoon: false };
+    }
+
+    // Render time-dependent state only after mount to avoid SSR/client hydration mismatches.
+    if (!isClientMounted) {
+      return { cutoffTs, msLeft: 0, isClosed: !plan.registrationFormEnabled, isEndingSoon: false };
     }
 
     const now = nowTick;
@@ -231,6 +237,10 @@ export default function Home() {
 
         if (typeof result.data.whatsappNumber === "string" && result.data.whatsappNumber.replace(/\D/g, "").length >= 10) {
           setWhatsappNumber(result.data.whatsappNumber.replace(/\D/g, ""));
+        }
+
+        if (typeof result.data.lapRegistrationEnabled === "boolean") {
+          setLapRegistrationEnabled(result.data.lapRegistrationEnabled);
         }
 
         if (Array.isArray(result.data.lapPlans) && result.data.lapPlans.length > 0) {
@@ -708,6 +718,7 @@ export default function Home() {
         </motion.section>
 
         {/* ── LAP Program Registration ── */}
+        {lapRegistrationEnabled ? (
         <motion.section
           id="lap"
           variants={reveal}
@@ -758,7 +769,7 @@ export default function Home() {
                           Registration Ending Soon (within 24 hours)
                         </p>
                       ) : null}
-                      {!registrationWindow.isClosed ? (
+                      {isClientMounted && !registrationWindow.isClosed ? (
                         <p className="mt-2 text-xs font-semibold uppercase tracking-[0.1em] text-white/85">
                           Registration closes in {formatTimeLeft(registrationWindow.msLeft)}
                         </p>
@@ -895,6 +906,7 @@ export default function Home() {
             </div>
           ) : null}
         </motion.section>
+        ) : null}
 
         {personalTraining.enabled ? (
           <motion.section
