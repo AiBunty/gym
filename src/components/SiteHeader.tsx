@@ -13,6 +13,7 @@ const links = [
   { label: "PT", href: "/#pt" },
   { label: "LAP", href: "/#lap" },
   { label: "Rules", href: "/rules-and-regulations" },
+  { label: "Enquiry", href: "/enquiry" },
   { label: "Location", href: "/#location" },
 ];
 

@@ -24,6 +24,10 @@ const ALLOWED_ACTIONS = new Set([
   "getAuditLogs",
   "computeLateFee",
   "getMemberDashboard",
+  "listLeads",
+  "updateLeadStage",
+  "addLeadNote",
+  "listLeadNotes",
 ]);
 
 export async function POST(request: NextRequest) {

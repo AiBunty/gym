@@ -215,6 +215,22 @@ function doPost(e) {
       return jsonResponse_(getReports_(body.type));
     }
 
+    if (action === "createLead") {
+      return jsonResponse_(createLead_(body || {}));
+    }
+    if (action === "listLeads") {
+      return jsonResponse_(listLeads_());
+    }
+    if (action === "updateLeadStage") {
+      return jsonResponse_(updateLeadStage_(body.leadId, body.stage, body.assignedTo));
+    }
+    if (action === "addLeadNote") {
+      return jsonResponse_(addLeadNote_(body || {}));
+    }
+    if (action === "listLeadNotes") {
+      return jsonResponse_(listLeadNotes_(body.leadId));
+    }
+
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
       return jsonResponse_({ ok: true, message: "Admin credentials saved." });
@@ -2615,6 +2631,7 @@ function ensureSupportSheets_() {
   if (staffSheet.getLastRow() < 2) {
     staffSheet.appendRow(["STF-00001", "sayaliwani97@gmail.com", "Sayali Wani", "SuperAdministrator", "true"]);
   }
+  ensureCrmSheets_();
 }
 
 function getStaffByEmail_(email) {
@@ -2923,4 +2940,129 @@ function ensureCmsKeys2027_() {
       // leave existing emailSettings untouched if it cannot be parsed
     }
   }
+}
+
+// ==================== CRM (LEADS PIPELINE) ====================
+var CRM_LEADS_SHEET_NAME = "CRM_Leads";
+var CRM_NOTES_SHEET_NAME = "CRM_Notes";
+
+function ensureCrmSheets_() {
+  getOrCreateSheet_(CRM_LEADS_SHEET_NAME, ["lead_id", "full_name", "mobile", "email", "goal", "message", "source", "stage", "assigned_to", "created_at", "updated_at"]);
+  getOrCreateSheet_(CRM_NOTES_SHEET_NAME, ["note_id", "lead_id", "note_type", "content", "follow_up_date", "created_by", "created_at"]);
+}
+
+function createLead_(payload) {
+  ensureCrmSheets_();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const name = String(payload.fullName || payload.name || "").trim();
+    const mobile = normalizeMobile_(payload.mobile || payload.phone);
+    const email = normalizeEmail_(payload.email);
+    const goal = String(payload.goal || payload.fitnessGoal || "Not specified").trim();
+    const message = String(payload.message || payload.notes || "").trim();
+    const source = String(payload.source || "Website Enquiry").trim();
+
+    if (!name) return { ok: false, message: "Name is required." };
+    if (!mobile && !email) return { ok: false, message: "Mobile number or email is required." };
+
+    const sheet = getOrCreateSheet_(CRM_LEADS_SHEET_NAME, ["lead_id", "full_name", "mobile", "email", "goal", "message", "source", "stage", "assigned_to", "created_at", "updated_at"]);
+    const t = getTable_(CRM_LEADS_SHEET_NAME);
+    const mobileCol = colIndex_(t.headers, "mobile");
+    const emailCol = colIndex_(t.headers, "email");
+    for (var i = 0; i < t.rows.length; i++) {
+      const rowMobile = normalizeMobile_(t.rows[i][mobileCol]);
+      const rowEmail = normalizeEmail_(t.rows[i][emailCol]);
+      const matched = (mobile && rowMobile === mobile) || (email && rowEmail === email);
+      if (matched) {
+        const existingId = String(t.rows[i][colIndex_(t.headers, "lead_id")]);
+        sheet.getRange(i + 2, colIndex_(t.headers, "goal") + 1).setValue(goal);
+        if (message) sheet.getRange(i + 2, colIndex_(t.headers, "message") + 1).setValue(message);
+        sheet.getRange(i + 2, colIndex_(t.headers, "updated_at") + 1).setValue(istNow_());
+        return { ok: true, leadId: existingId, duplicate: true, message: "Lead already exists." };
+      }
+    }
+
+    const leadId = nextSequentialId_(sheet, 1, "LU-LEAD-", 5);
+    const now = istNow_();
+    sheet.appendRow([leadId, name, mobile, email, goal, message, source, "ENQUIRY", "", now, now]);
+    return { ok: true, leadId: leadId, duplicate: false };
+  } catch (err) {
+    return { ok: false, message: String(err && err.message ? err.message : err) };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function listLeads_() {
+  ensureCrmSheets_();
+  const t = getTable_(CRM_LEADS_SHEET_NAME);
+  const notes = getTable_(CRM_NOTES_SHEET_NAME);
+  const noteCounts = {};
+  const followUps = {};
+  for (var i = 0; i < notes.rows.length; i++) {
+    const lid = String(notes.rows[i][colIndex_(notes.headers, "lead_id")]);
+    noteCounts[lid] = (noteCounts[lid] || 0) + 1;
+    const fu = String(notes.rows[i][colIndex_(notes.headers, "follow_up_date")] || "");
+    if (fu) {
+      if (!followUps[lid] || fu > followUps[lid]) followUps[lid] = fu;
+    }
+  }
+  const leads = t.rows.map(function (r) {
+    const obj = rowToObj_(t.headers, r);
+    obj.note_count = noteCounts[String(obj.lead_id)] || 0;
+    obj.next_follow_up = followUps[String(obj.lead_id)] || "";
+    return obj;
+  });
+  return { ok: true, leads: leads };
+}
+
+function updateLeadStage_(leadId, stage, assignedTo) {
+  ensureCrmSheets_();
+  const allowed = ["ENQUIRY", "REGISTERED", "INTERESTED", "CONFUSED", "NOT_INTERESTED"];
+  const st = String(stage || "").toUpperCase();
+  if (!leadId) return { ok: false, message: "Lead ID is required." };
+  if (allowed.indexOf(st) === -1) return { ok: false, message: "Invalid stage." };
+  const sheet = getOrCreateSheet_(CRM_LEADS_SHEET_NAME, ["lead_id", "full_name", "mobile", "email", "goal", "message", "source", "stage", "assigned_to", "created_at", "updated_at"]);
+  const t = getTable_(CRM_LEADS_SHEET_NAME);
+  const i = findRowByField_(t, "lead_id", leadId);
+  if (i === -1) return { ok: false, message: "Lead not found." };
+  const previous = String(t.rows[i][colIndex_(t.headers, "stage")]);
+  sheet.getRange(i + 2, colIndex_(t.headers, "stage") + 1).setValue(st);
+  sheet.getRange(i + 2, colIndex_(t.headers, "updated_at") + 1).setValue(istNow_());
+  if (assignedTo !== undefined) {
+    sheet.getRange(i + 2, colIndex_(t.headers, "assigned_to") + 1).setValue(String(assignedTo || ""));
+  }
+  appendAuditLog_(String(assignedTo || "admin"), "admin", "UPDATE_LEAD_STAGE", "Lead", leadId, previous, st, "");
+  return { ok: true, message: "Stage updated to " + st + "." };
+}
+
+function addLeadNote_(payload) {
+  ensureCrmSheets_();
+  const leadId = String(payload.leadId || "").trim();
+  const content = String(payload.content || "").trim();
+  if (!leadId || !content) return { ok: false, message: "Lead and note content are required." };
+  const notesSheet = getOrCreateSheet_(CRM_NOTES_SHEET_NAME, ["note_id", "lead_id", "note_type", "content", "follow_up_date", "created_by", "created_at"]);
+  const noteType = String(payload.noteType || "NOTE").toUpperCase() === "FOLLOWUP" ? "FOLLOWUP" : "NOTE";
+  const noteId = nextSequentialId_(notesSheet, 1, "LU-NOTE-", 6);
+  notesSheet.appendRow([noteId, leadId, noteType, content, String(payload.followUpDate || ""), String(payload.createdBy || "admin"), istNow_()]);
+
+  const leadsSheet = getOrCreateSheet_(CRM_LEADS_SHEET_NAME, ["lead_id", "full_name", "mobile", "email", "goal", "message", "source", "stage", "assigned_to", "created_at", "updated_at"]);
+  const lt = getTable_(CRM_LEADS_SHEET_NAME);
+  const li = findRowByField_(lt, "lead_id", leadId);
+  if (li !== -1) leadsSheet.getRange(li + 2, colIndex_(lt.headers, "updated_at") + 1).setValue(istNow_());
+
+  return { ok: true, noteId: noteId, message: "Saved." };
+}
+
+function listLeadNotes_(leadId) {
+  ensureCrmSheets_();
+  const t = getTable_(CRM_NOTES_SHEET_NAME);
+  const notes = [];
+  for (var i = 0; i < t.rows.length; i++) {
+    const obj = rowToObj_(t.headers, t.rows[i]);
+    if (String(obj.lead_id) === String(leadId)) notes.push(obj);
+  }
+  notes.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
+  return { ok: true, notes: notes };
 }

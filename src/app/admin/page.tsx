@@ -1386,6 +1386,12 @@ export default function AdminPage() {
               >
                 Operations Center
               </a>
+              <a
+                href="/admin/crm"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-zinc-800 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-zinc-700 sm:w-auto"
+              >
+                Lead CRM
+              </a>
               <button
                 onClick={handleLogout}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-red-600/80 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-600 sm:w-auto"

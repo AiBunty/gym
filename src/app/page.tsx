@@ -139,6 +139,7 @@ export default function Home() {
     { label: "Nutrition", href: "/nutrition" },
     { label: "Combos", href: "/combo-plans" },
     { label: "Rules", href: "/rules-and-regulations" },
+    { label: "Enquiry", href: "/enquiry" },
   ];
 
   const personalTrainingImageCandidates = [personalTraining.imageUrl?.trim(), defaultPersonalTraining.imageUrl].filter(
