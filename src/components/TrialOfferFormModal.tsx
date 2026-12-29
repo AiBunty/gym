@@ -7,9 +7,10 @@ interface TrialFormProps {
   isOpen: boolean;
   onClose: () => void;
   batchOptions: string[];
+  whatsappNumber?: string;
 }
 
-export default function TrialOfferFormModal({ isOpen, onClose, batchOptions }: TrialFormProps) {
+export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, whatsappNumber }: TrialFormProps) {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -81,7 +82,7 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions }: T
     const resolvedOfferStatus =
       result?.offerStatus === "already_redeemed" ? "already_redeemed" : "eligible";
 
-    const phone = "919158243377";
+    const phone = (whatsappNumber || "919158243377").replace(/\D/g, "");
     const offerLine =
       resolvedOfferStatus === "already_redeemed"
         ? "I want to book my *FREE 2-DAY TRIAL* again. Complimentary shake offer is *ALREADY REDEEMED*."

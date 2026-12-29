@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, defaultTrialPromo, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
+import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, defaultTrialPromo, defaultWhatsappNumber, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
 import { Plus, Trash2, Save, RefreshCw, Mail, BarChart3, Download, LogOut, ToggleLeft, ToggleRight, Eye, EyeOff, Loader2, CheckCircle2, X, UserPlus } from "lucide-react";
 
 const defaultData: CmsData = {
@@ -10,6 +10,7 @@ const defaultData: CmsData = {
   batchTimings: defaultBatchTimings,
   featuredEvent: defaultFeaturedEvent,
   trialPromo: defaultTrialPromo,
+  whatsappNumber: defaultWhatsappNumber,
   lapPlans: defaultLapPlans,
   personalTraining: defaultPersonalTraining,
   emailSettings: defaultEmailSettings,
@@ -23,6 +24,7 @@ type CmsSectionKey =
   | "personalTraining"
   | "featuredEvent"
   | "trialPromo"
+  | "whatsappNumber"
   | "emailSettings"
   | "emailTemplates";
 
@@ -33,6 +35,7 @@ const cmsSectionLabels: Record<CmsSectionKey, string> = {
   personalTraining: "Personal Training",
   featuredEvent: "Featured Event",
   trialPromo: "Free Trial Popup",
+  whatsappNumber: "WhatsApp Number",
   emailSettings: "SMTP Settings",
   emailTemplates: "Email Templates",
 };
@@ -2252,6 +2255,31 @@ export default function AdminPage() {
             />
           </div>
         </section>
+
+        <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-display text-2xl uppercase tracking-wide">WhatsApp Number</h2>
+            <button
+              type="button"
+              onClick={() => saveCms("whatsappNumber")}
+              disabled={isSaving || !hasUnsavedSection("whatsappNumber")}
+              className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-3 py-2 text-sm font-bold text-black transition hover:brightness-110 disabled:opacity-50"
+            >
+              {isSaving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {isSaving ? "Saving..." : "Save Number"}
+            </button>
+          </div>
+          {hasUnsavedSection("whatsappNumber") ? <p className="mt-2 text-xs text-amber-300">Unsaved changes in WhatsApp Number.</p> : null}
+          <p className="mt-2 text-xs text-zinc-400">
+            This number receives the prefilled WhatsApp messages from the free trial form. Use country code + number without spaces (e.g. 919158243377).
+          </p>
+          <input
+            value={cmsData.whatsappNumber}
+            onChange={(e) => setCmsData((prev) => ({ ...prev, whatsappNumber: e.target.value.replace(/[^\d]/g, "") }))}
+            inputMode="numeric"
+            placeholder="919158243377"
+            className="mt-3 w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange sm:max-w-sm"
+          />
+        </section>
           </div>
         )}
 
@@ -3224,20 +3252,28 @@ export default function AdminPage() {
                     className="rounded-lg border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange"
                   />
 
-                  <input
-                    value={(cmsData.emailSettings.adminNotifyEmails || []).join(", ")}
-                    onChange={(e) =>
-                      setCmsData((prev) => ({
-                        ...prev,
-                        emailSettings: {
-                          ...prev.emailSettings,
-                          adminNotifyEmails: e.target.value.split(","),
-                        },
-                      }))
-                    }
-                    placeholder="Admin notify emails (comma separated)"
-                    className="rounded-lg border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange lg:col-span-2"
-                  />
+                  <div className="lg:col-span-2">
+                    <label className="mb-1 block text-xs uppercase tracking-[0.08em] text-zinc-400">
+                      Admin Notification Emails (comma separated)
+                    </label>
+                    <input
+                      value={(cmsData.emailSettings.adminNotifyEmails || []).join(", ")}
+                      onChange={(e) =>
+                        setCmsData((prev) => ({
+                          ...prev,
+                          emailSettings: {
+                            ...prev.emailSettings,
+                            adminNotifyEmails: e.target.value.split(",").map((v) => v.trim()).filter(Boolean),
+                          },
+                        }))
+                      }
+                      placeholder="sayaliwani97@gmail.com, another@example.com"
+                      className="w-full rounded-lg border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange"
+                    />
+                    <p className="mt-1 text-xs text-zinc-500">
+                      All form submissions (including the free trial form) are emailed to these addresses. Add multiple emails separated by commas.
+                    </p>
+                  </div>
                 </div>
 
                 <p className="mt-3 text-xs text-zinc-400">

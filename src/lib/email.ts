@@ -381,7 +381,10 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
     sent.push(context.email);
   }
 
-  const adminRecipients = (emailSettings.adminNotifyEmails || []).filter(Boolean);
+  const adminRecipientSet = new Set(
+    (emailSettings.adminNotifyEmails || []).map((e) => String(e || "").trim().toLowerCase()).filter(Boolean)
+  );
+  const adminRecipients = Array.from(adminRecipientSet);
   if (adminRecipients.length > 0) {
     const adminSubjectTemplate = useCmsTemplates ? emailTemplates.adminSubject : formTemplates.adminSubject;
     const adminHtmlTemplate = useCmsTemplates ? emailTemplates.adminHtml : formTemplates.adminHtml;

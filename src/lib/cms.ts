@@ -100,6 +100,7 @@ export type CmsData = {
   batchTimings: BatchTimings;
   featuredEvent: FeaturedEvent;
   trialPromo: TrialPromo;
+  whatsappNumber: string;
   lapPlans: LapPlan[];
   personalTraining: PersonalTraining;
   emailSettings: EmailSettings;
@@ -191,6 +192,8 @@ export const defaultTrialPromo: TrialPromo = {
   ctaTextWithoutShake: "Claim Free Trial",
 };
 
+export const defaultWhatsappNumber = "919158243377";
+
 export const defaultLapPlans: LapPlan[] = [
   {
     title: "LAP 1 - 7 Day Demo",
@@ -275,7 +278,7 @@ export const defaultEmailSettings: EmailSettings = {
   password: "",
   fromName: "Wani's Club Level Up",
   fromEmail: "",
-  adminNotifyEmails: [],
+  adminNotifyEmails: ["sayaliwani97@gmail.com"],
 };
 
 export const defaultEmailTemplates: EmailTemplates = {
@@ -356,6 +359,7 @@ export function normalizeCmsData(input: unknown): CmsData {
       batchTimings: defaultBatchTimings,
       featuredEvent: defaultFeaturedEvent,
       trialPromo: defaultTrialPromo,
+      whatsappNumber: defaultWhatsappNumber,
       lapPlans: defaultLapPlans,
       personalTraining: defaultPersonalTraining,
       emailSettings: defaultEmailSettings,
@@ -415,6 +419,9 @@ export function normalizeCmsData(input: unknown): CmsData {
     ctaText: String(promoRaw.ctaText ?? defaultTrialPromo.ctaText),
     ctaTextWithoutShake: String(promoRaw.ctaTextWithoutShake ?? defaultTrialPromo.ctaTextWithoutShake),
   };
+
+  const whatsappDigits = String(data.whatsappNumber ?? defaultWhatsappNumber).replace(/\D/g, "");
+  const whatsappNumber = whatsappDigits.length >= 10 ? whatsappDigits : defaultWhatsappNumber;
 
   const lapPlans: LapPlan[] = Array.isArray(data.lapPlans)
     ? (data.lapPlans as Array<Record<string, unknown>>)
@@ -498,6 +505,7 @@ export function normalizeCmsData(input: unknown): CmsData {
     },
     featuredEvent,
     trialPromo,
+    whatsappNumber,
     lapPlans: lapPlans.length > 0 ? lapPlans : defaultLapPlans,
     personalTraining,
     emailSettings,

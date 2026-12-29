@@ -437,6 +437,7 @@ function getCmsData_() {
         ctaText: "Claim Free Trial + Shake",
         ctaTextWithoutShake: "Claim Free Trial",
       },
+      whatsappNumber: "919158243377",
       lapPlans: getDefaultLapPlans_(),
       personalTraining: {
         enabled: true,
@@ -457,7 +458,7 @@ function getCmsData_() {
         password: "",
         fromName: "Wani's Club Level Up",
         fromEmail: "",
-        adminNotifyEmails: [],
+        adminNotifyEmails: ["sayaliwani97@gmail.com"],
       },
       emailTemplates: {
         userSubject: "Welcome to Wani's Club Level Up",
@@ -563,6 +564,7 @@ function saveCmsData_(data) {
     batchTimings: JSON.stringify(data.batchTimings || {}),
     featuredEvent: JSON.stringify(data.featuredEvent || {}),
     trialPromo: JSON.stringify(data.trialPromo || {}),
+    whatsappNumber: String(data.whatsappNumber || "919158243377"),
     lapPlans: JSON.stringify(data.lapPlans || []),
     personalTraining: JSON.stringify(data.personalTraining || {}),
     emailSettings: JSON.stringify(data.emailSettings || {}),

@@ -13,6 +13,7 @@ import {
   defaultPersonalTraining,
   defaultPlans,
   defaultTrialPromo,
+  defaultWhatsappNumber,
   type BatchTimings,
   type FeaturedEvent,
   type LapPlan,
@@ -105,6 +106,7 @@ export default function Home() {
   const [batchTimings, setBatchTimings] = useState<BatchTimings>(defaultBatchTimings);
   const [featuredEvent, setFeaturedEvent] = useState<FeaturedEvent>(defaultFeaturedEvent);
   const [trialPromo, setTrialPromo] = useState<TrialPromo>(defaultTrialPromo);
+  const [whatsappNumber, setWhatsappNumber] = useState<string>(defaultWhatsappNumber);
   const [personalTraining, setPersonalTraining] = useState<PersonalTraining>(defaultPersonalTraining);
   const [showFeaturedPopup, setShowFeaturedPopup] = useState(false);
   const [showProgramRegistration, setShowProgramRegistration] = useState(false);
@@ -224,6 +226,10 @@ export default function Home() {
 
         if (result.data.trialPromo) {
           setTrialPromo(result.data.trialPromo);
+        }
+
+        if (typeof result.data.whatsappNumber === "string" && result.data.whatsappNumber.replace(/\D/g, "").length >= 10) {
+          setWhatsappNumber(result.data.whatsappNumber.replace(/\D/g, ""));
         }
 
         if (Array.isArray(result.data.lapPlans) && result.data.lapPlans.length > 0) {
@@ -957,7 +963,7 @@ export default function Home() {
         <FaqChatSection plans={plans} batchTimings={batchTimings} personalTraining={personalTraining} />
 
         {/* ── Trial Form ── */}
-        <TrialForm batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]} />
+        <TrialForm batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]} whatsappNumber={whatsappNumber} />
 
         {/* ── Reviews ── */}
         <Reviews />
@@ -1045,6 +1051,7 @@ export default function Home() {
         isOpen={showTrialForm}
         onClose={() => setShowTrialForm(false)}
         batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]}
+        whatsappNumber={whatsappNumber}
       />
     </div>
   );
@@ -2091,9 +2098,10 @@ function PlanEnquiryModal({ selectedPlan, onClose }: PlanEnquiryModalProps) {
 /* ── Trial Form Component ── */
 type TrialFormProps = {
   batchOptions: string[];
+  whatsappNumber?: string;
 };
 
-function TrialForm({ batchOptions }: TrialFormProps) {
+function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -2135,7 +2143,7 @@ function TrialForm({ batchOptions }: TrialFormProps) {
       return;
     }
 
-    const phone = "919158243377";
+    const phone = (whatsappNumber || "919158243377").replace(/\D/g, "");
     const resolvedOfferStatus = submitResult.offerStatus || "eligible";
     const offerLine =
       resolvedOfferStatus === "already_redeemed"
