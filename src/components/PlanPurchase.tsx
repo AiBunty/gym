@@ -84,6 +84,7 @@ export default function PlanPurchase({
   initialPackages?: Pkg[] | Record<string, unknown>[];
 }) {
   const typesKey = types.join(",");
+  const typesList = useMemo(() => typesKey.split(",").filter(Boolean), [typesKey]);
   const seed = (initialPackages as Pkg[] | undefined);
   const [packages, setPackages] = useState<Pkg[]>(() =>
     seed && seed.length > 0 ? filterPackages(seed, types) : []
@@ -93,7 +94,7 @@ export default function PlanPurchase({
 
   useEffect(() => {
     if (seed && seed.length > 0) {
-      setPackages(filterPackages(seed, types));
+      setPackages(filterPackages(seed, typesList));
       setLoading(false);
       return;
     }
@@ -101,7 +102,7 @@ export default function PlanPurchase({
     let active = true;
     const cached = readCache();
     if (cached.length > 0) {
-      const filteredCached = filterPackages(cached, types);
+      const filteredCached = filterPackages(cached, typesList);
       if (filteredCached.length > 0) {
         setPackages(filteredCached);
         setLoading(false);
@@ -115,23 +116,22 @@ export default function PlanPurchase({
         const all: Pkg[] = Array.isArray(data.packages) ? data.packages : [];
         if (all.length > 0) {
           writeCache(all);
-          const filtered = filterPackages(all, types);
-          setPackages(filtered.length > 0 ? filtered : filterPackages(defaultPackages as unknown as Pkg[], types));
+          const filtered = filterPackages(all, typesList);
+          setPackages(filtered.length > 0 ? filtered : filterPackages(defaultPackages as unknown as Pkg[], typesList));
         } else {
-          setPackages(filterPackages(defaultPackages as unknown as Pkg[], types));
+          setPackages(filterPackages(defaultPackages as unknown as Pkg[], typesList));
         }
       })
       .catch(() => {
         if (!active) return;
-        setPackages(filterPackages(defaultPackages as unknown as Pkg[], types));
+        setPackages(filterPackages(defaultPackages as unknown as Pkg[], typesList));
       })
       .finally(() => active && setLoading(false));
 
     return () => {
       active = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typesKey]);
+  }, [typesKey, typesList, seed]);
 
   if (loading) {
     return (

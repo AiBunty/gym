@@ -2237,7 +2237,7 @@ export default function AdminPage() {
               Include Free Shake Offer
             </label>
           </div>
-          <p className="mt-2 text-xs text-zinc-400">Uncheck "Include Free Shake Offer" to stop the free shake offer and keep the 2-day free trial. Uncheck "Show Free Trial Popup" to hide the popup entirely.</p>
+          <p className="mt-2 text-xs text-zinc-400">Uncheck &quot;Include Free Shake Offer&quot; to stop the free shake offer and keep the 2-day free trial. Uncheck &quot;Show Free Trial Popup&quot; to hide the popup entirely.</p>
 
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <input
