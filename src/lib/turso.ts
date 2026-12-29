@@ -1,4 +1,5 @@
 import { createClient, type Client, type InValue } from "@libsql/client";
+import crypto from "node:crypto";
 
 type Payload = Record<string, unknown>;
 type ActionResult = { ok: boolean; status: number; data: Record<string, unknown> };
@@ -628,12 +629,21 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
   if (!isTursoConfigured()) return null;
   const action = str(payload.action);
   try {
+    await ensureSchema();
     switch (action) {
       case "getPackages":
       case "listPackagesAdmin":
         return { ok: true, status: 200, data: await getPackages() };
       case "savePackage":
         return { ok: true, status: 200, data: await savePackage((payload.package as Payload) || payload) };
+      case "saveCms":
+        return { ok: true, status: 200, data: await saveCmsDataToTurso((payload.data as Payload) || {}) };
+      case "validateAdmin":
+        return { ok: true, status: 200, data: await validateAdminCredentialsTurso(str(payload.username), str(payload.password)) ? { ok: true, message: "Valid credentials" } : { ok: false, message: "Invalid credentials" } };
+      case "setAdminCredentials":
+        return { ok: true, status: 200, data: await setAdminCredentialsTurso(str(payload.username), str(payload.password)) };
+      case "addAdminUser":
+        return { ok: true, status: 200, data: await addAdminUserTurso(str(payload.email)) };
       case "createLead":
         return { ok: true, status: 200, data: await createLead(payload) };
       case "listLeads":
@@ -662,11 +672,1026 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await listMembershipPipeline() };
       case "getMembershipSummary":
         return { ok: true, status: 200, data: await getMembershipSummary() };
+      case "saveSubmission":
+        return { ok: true, status: 200, data: await saveSubmission(payload) };
+      case "submitTrial":
+        return { ok: true, status: 200, data: await submitTrial(payload) };
+      case "getRegistrations":
+        return { ok: true, status: 200, data: await getRegistrations() };
+      case "getTrialUsers":
+        return { ok: true, status: 200, data: await getTrialUsers() };
+      case "getPaymentUsers":
+        return { ok: true, status: 200, data: await getPaymentUsers() };
+      case "getPersonalTrainingUsers":
+        return { ok: true, status: 200, data: await getPersonalTrainingUsers() };
+      case "deleteUser":
+        return { ok: true, status: 200, data: await deleteUser(str(payload.sheetName || "Submissions"), num(payload.rowIndex)) };
+      case "updatePaymentStatus":
+        return { ok: true, status: 200, data: await updatePaymentStatus(num(payload.rowIndex), str(payload.paidStatus || "UNPAID")) };
+      case "initializeLapTabs":
+        return { ok: true, status: 200, data: await initializeLapTabs() };
+      case "createWorkoutPurchase":
+        return { ok: true, status: 200, data: await createWorkoutPurchase(payload) };
+      case "createNutritionPurchase":
+        return { ok: true, status: 200, data: await createNutritionPurchase(payload) };
+      case "createComboPurchase":
+        return { ok: true, status: 200, data: await createComboPurchase(payload) };
+      case "createShakeRequest":
+        return { ok: true, status: 200, data: await createShakeRequest(payload) };
+      case "cancelShakeRequest":
+        return { ok: true, status: 200, data: await cancelShakeRequest(str(payload.requestId), payload.memberId !== undefined ? str(payload.memberId) : undefined) };
+      case "listShakeRequests":
+        return { ok: true, status: 200, data: await listShakeRequests(payload.status !== undefined ? str(payload.status) : undefined) };
+      case "approveShakeRequest":
+        return { ok: true, status: 200, data: await approveShakeRequest(str(payload.requestId), str(payload.approvedBy)) };
+      case "rejectShakeRequest":
+        return { ok: true, status: 200, data: await rejectShakeRequest(str(payload.requestId), str(payload.reason), str(payload.rejectedBy)) };
+      case "redeemShakeDirect":
+        return { ok: true, status: 200, data: await redeemShakeDirect(payload) };
+      case "reverseShakeTransaction":
+        return { ok: true, status: 200, data: await reverseShakeTransaction(str(payload.transactionId), str(payload.reason), str(payload.adminId)) };
+      case "getSubscriptionCard":
+        return { ok: true, status: 200, data: await getSubscriptionCard(str(payload.subscriptionId)) };
+      case "recordPayment":
+        return { ok: true, status: 200, data: await recordPayment(payload) };
+      case "publishPolicy":
+        return { ok: true, status: 200, data: await publishPolicy(str(payload.policyType), payload.content, str(payload.publishedBy)) };
+      case "getPublishedPolicy":
+        return { ok: true, status: 200, data: await getPublishedPolicy(str(payload.policyType)) };
+      case "policyVersionHistory":
+        return { ok: true, status: 200, data: await policyVersionHistory(payload.policyType !== undefined ? str(payload.policyType) : undefined) };
+      case "acceptPolicy":
+        return { ok: true, status: 200, data: await acceptPolicy(payload) };
+      case "queueNotification":
+        return { ok: true, status: 200, data: await queueNotification(payload) };
+      case "listEmailQueue":
+        return { ok: true, status: 200, data: await listEmailQueue() };
+      case "unsubscribeEmail":
+        return { ok: true, status: 200, data: await unsubscribeEmail(str(payload.email), str(payload.source)) };
+      case "listMembers":
+        return { ok: true, status: 200, data: await listMembers() };
+      case "getAuditLogs":
+        return { ok: true, status: 200, data: await getAuditLogs() };
+      case "computeLateFee":
+        return { ok: true, status: 200, data: await computeLateFee(str(payload.dueDate), payload.asOfDate !== undefined ? str(payload.asOfDate) : undefined) };
+      case "getDashboardSummary":
+        return { ok: true, status: 200, data: await getDashboardSummary(payload.asOfDate !== undefined ? str(payload.asOfDate) : undefined) };
+      case "getReports":
+        return { ok: true, status: 200, data: await getReports(payload.type !== undefined ? str(payload.type) : undefined) };
+      case "getMemberDashboard":
+        return { ok: true, status: 200, data: await getMemberDashboard(str(payload.memberId)) };
       default:
         return null;
     }
   } catch (error) {
     console.error("Turso action error:", action, error);
-    return { ok: false, status: 500, data: { ok: false, message: "Database error." } };
+    return { ok: false, status: 500, data: { ok: false, message: error instanceof Error ? error.message : "Database error." } };
   }
 }
+
+/* ================= SCHEMA + HELPERS ================= */
+let schemaPromise: Promise<void> | null = null;
+async function ensureSchema(): Promise<void> {
+  if (!schemaPromise) {
+    schemaPromise = (async () => {
+      await run("CREATE TABLE IF NOT EXISTS admin_users (email TEXT PRIMARY KEY, created_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS admin_otps (email TEXT, otp_hash TEXT, salt TEXT, expires_at TEXT, used TEXT, created_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS admin_credentials (username TEXT PRIMARY KEY, password_hash TEXT, salt TEXT, algo TEXT, created_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS idempotency_keys (idempotency_key TEXT PRIMARY KEY, result_json TEXT, created_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS auth_otp (otp_request_id TEXT, member_id TEXT, email TEXT, otp_hash TEXT, created_at TEXT, expires_at TEXT, failed_attempts INTEGER, used_at TEXT, status TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS user_sessions (session_id TEXT, member_id TEXT, session_token_hash TEXT, created_at TEXT, expires_at TEXT, last_activity TEXT, revoked_at TEXT, status TEXT)");
+      const admins = await rows("SELECT email FROM admin_users");
+      if (admins.length === 0) {
+        for (const e of ["sayaliwani97@gmail.com", "parin11@gmail.com"]) {
+          await run("INSERT OR IGNORE INTO admin_users (email, created_at) VALUES (?,?)", [e, nowIst()]);
+        }
+      }
+    })().catch((e) => {
+      schemaPromise = null;
+      throw e;
+    });
+  }
+  await schemaPromise;
+}
+
+function sha256Hex(value: string): string {
+  return crypto.createHash("sha256").update(value).digest("hex");
+}
+function randomSalt(): string {
+  return crypto.randomBytes(16).toString("hex");
+}
+
+function normalizeIdentity(v: unknown): string {
+  return str(v).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+function isLapSubmission(payload: Payload, data: Payload): boolean {
+  if (str(payload.formType).toLowerCase() !== "weight_loss_program") return false;
+  const program = str(data.program).toLowerCase();
+  const planName = str(data.planName).toLowerCase();
+  return program.includes("lap") || planName.includes("lap");
+}
+
+async function getSetting(key: string): Promise<string> {
+  const list = await rows("SELECT setting_value FROM settings WHERE setting_key = ? LIMIT 1", [key]);
+  return list.length ? str(list[0].setting_value) : "";
+}
+async function getSettingNumber(key: string, fallback: number): Promise<number> {
+  const raw = await getSetting(key);
+  if (raw === "") return fallback;
+  const v = Number(raw);
+  return Number.isFinite(v) ? v : fallback;
+}
+
+async function findIdempotent(key: string): Promise<Record<string, unknown> | null> {
+  if (!key) return null;
+  const list = await rows("SELECT result_json FROM idempotency_keys WHERE idempotency_key = ? LIMIT 1", [key]);
+  if (!list.length) return null;
+  try {
+    return JSON.parse(str(list[0].result_json)) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+async function saveIdempotent(key: string, result: Record<string, unknown>): Promise<void> {
+  if (!key) return;
+  await run(
+    "INSERT INTO idempotency_keys (idempotency_key, result_json, created_at) VALUES (?,?,?) ON CONFLICT(idempotency_key) DO UPDATE SET result_json=excluded.result_json, created_at=excluded.created_at",
+    [key, JSON.stringify(result), nowIst()]
+  );
+}
+
+/* ================= CMS ================= */
+export async function getCmsDataFromTurso(): Promise<Record<string, unknown> | null> {
+  if (!isTursoConfigured()) return null;
+  try {
+    const list = await rows("SELECT key, value FROM cms");
+    const out: Record<string, unknown> = {};
+    for (const r of list) {
+      const key = str(r.key);
+      if (!key) continue;
+      const raw = str(r.value);
+      try {
+        out[key] = JSON.parse(raw);
+      } catch {
+        out[key] = raw;
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+export async function saveCmsDataToTurso(data: Payload): Promise<{ ok: boolean; message: string }> {
+  await ensureSchema();
+  const keys = Object.keys(data);
+  for (const key of keys) {
+    const value = data[key];
+    const json = typeof value === "string" ? value : JSON.stringify(value);
+    await run("DELETE FROM cms WHERE key = ?", [key]);
+    await run("INSERT INTO cms (key, value) VALUES (?,?)", [key, json]);
+  }
+  return { ok: true, message: "CMS saved." };
+}
+
+/* ================= ADMIN AUTH ================= */
+export async function requestAdminOtpCore(email: string): Promise<{ ok: boolean; otp?: string; message: string }> {
+  await ensureSchema();
+  const norm = normEmail(email);
+  const admins = await rows("SELECT email FROM admin_users WHERE email = ? LIMIT 1", [norm]);
+  if (!admins.length) return { ok: false, message: "Email not authorized for admin access." };
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const salt = randomSalt();
+  const otpHash = sha256Hex(otp + ":" + salt);
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
+  await run("INSERT INTO admin_otps (email, otp_hash, salt, expires_at, used, created_at) VALUES (?,?,?,?,?,?)", [
+    norm,
+    otpHash,
+    salt,
+    expiresAt,
+    "false",
+    nowIst(),
+  ]);
+  return { ok: true, otp, message: "OTP sent to " + norm };
+}
+export async function verifyAdminOtpCore(email: string, otp: string): Promise<{ ok: boolean; message: string }> {
+  await ensureSchema();
+  const norm = normEmail(email);
+  const list = await rows("SELECT rowid AS rid, otp_hash, salt, expires_at, used FROM admin_otps WHERE email = ? AND used = 'false' ORDER BY rowid DESC", [norm]);
+  for (const r of list) {
+    if (new Date(str(r.expires_at)).getTime() < Date.now()) continue;
+    if (sha256Hex(str(otp) + ":" + str(r.salt)) === str(r.otp_hash)) {
+      await run("UPDATE admin_otps SET used = 'true' WHERE rowid = ?", [Number(r.rid)]);
+      return { ok: true, message: "OTP verified." };
+    }
+  }
+  return { ok: false, message: "Invalid or expired OTP." };
+}
+export async function addAdminUserTurso(email: string): Promise<{ ok: boolean; message: string }> {
+  await ensureSchema();
+  const norm = normEmail(email);
+  if (!norm) return { ok: false, message: "Email required." };
+  const existing = await rows("SELECT email FROM admin_users WHERE email = ? LIMIT 1", [norm]);
+  if (existing.length) return { ok: true, message: "Admin already exists." };
+  await run("INSERT INTO admin_users (email, created_at) VALUES (?,?)", [norm, nowIst()]);
+  return { ok: true, message: "Admin added." };
+}
+export async function setAdminCredentialsTurso(username: string, password: string): Promise<{ ok: boolean; message: string }> {
+  await ensureSchema();
+  const user = username.trim();
+  if (!user) return { ok: false, message: "Username is required." };
+  if (password.length < 6) return { ok: false, message: "Password must be at least 6 characters." };
+  const salt = randomSalt();
+  const hash = sha256Hex(password + ":" + salt);
+  const existing = await rows("SELECT username FROM admin_credentials WHERE username = ? LIMIT 1", [user]);
+  if (existing.length) {
+    await run("UPDATE admin_credentials SET password_hash = ?, salt = ?, algo = ? WHERE username = ?", [hash, salt, "sha256", user]);
+  } else {
+    await run("INSERT INTO admin_credentials (username, password_hash, salt, algo, created_at) VALUES (?,?,?,?,?)", [user, hash, salt, "sha256", nowIst()]);
+  }
+  return { ok: true, message: "Admin credentials saved." };
+}
+export async function validateAdminCredentialsTurso(username: string, password: string): Promise<boolean> {
+  await ensureSchema();
+  const list = await rows("SELECT password_hash, salt FROM admin_credentials WHERE username = ? LIMIT 1", [username.trim()]);
+  if (!list.length) return false;
+  return sha256Hex(password + ":" + str(list[0].salt)) === str(list[0].password_hash);
+}
+
+/* ================= SUBMISSIONS / TRIAL / LEGACY ================= */
+async function insertTrialUser(data: Payload, submittedAt: string) {
+  await run(
+    "INSERT INTO trial_users (timestamp, name, email, phone, age, interests, submittedAt) VALUES (?,?,?,?,?,?,?)",
+    [nowIst(), str(data.name), str(data.email), str(data.phone), str(data.age), str(data.interests || data.goal || data.batch), submittedAt]
+  );
+}
+async function insertPersonalTrainingLead(payload: Payload, data: Payload) {
+  await run(
+    "INSERT INTO personal_training (timestamp, submittedAt, name, phone, email, goal, preferredSlot, notes, planName, planPrice, dataJson) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    [nowIst(), str(payload.submittedAt), str(data.name), str(data.phone), str(data.email), str(data.goal), str(data.preferredSlot), str(data.notes), str(data.planName), str(data.planPrice), JSON.stringify(data)]
+  );
+}
+async function insertLapRegistration(payload: Payload, data: Payload) {
+  await run(
+    "INSERT INTO lap_registrations (timestamp, submittedAt, name, phone, email, program, planName, startDate, endDate, numberOfDays, lapCharges, shakeCharges, comboPrice, goal, notes, dataJson) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [nowIst(), str(payload.submittedAt), str(data.name), str(data.phone), str(data.email), str(data.program), str(data.planName), str(data.startDate), str(data.endDate), num(data.numberOfDays), num(data.lapCharges), num(data.shakeCharges), num(data.comboPrice), str(data.goal), str(data.notes), JSON.stringify(data)]
+  );
+}
+
+async function saveSubmission(payload: Payload) {
+  const data = (payload.data && typeof payload.data === "object" ? payload.data : {}) as Payload;
+  const formType = str(payload.formType);
+  const rowArgs = [
+    nowIst(),
+    formType,
+    str(payload.source),
+    str(payload.submittedAt),
+    str(data.name),
+    str(data.phone),
+    str(data.email),
+    str(data.program),
+    str(data.planName),
+    str(data.planPrice),
+    str(data.batch),
+    str(data.goal),
+    str(data.notes),
+    JSON.stringify(data),
+    "UNPAID",
+  ];
+  const lap = isLapSubmission(payload, data);
+  const email = normalizeIdentity(data.email);
+  const phone = normalizeIdentity(data.phone);
+  let updated = false;
+  if (!lap && (email || phone)) {
+    const existing = await rows("SELECT rowid AS rid, email, phone FROM submissions WHERE lower(formType) = lower(?)", [formType]);
+    for (const ex of existing) {
+      if ((email && normalizeIdentity(ex.email) === email) || (phone && normalizeIdentity(ex.phone) === phone)) {
+        await run(
+          "UPDATE submissions SET timestamp=?, formType=?, source=?, submittedAt=?, name=?, phone=?, email=?, program=?, planName=?, planPrice=?, batch=?, goal=?, notes=?, dataJson=?, paidStatus=? WHERE rowid=?",
+          [...rowArgs, Number(ex.rid)]
+        );
+        updated = true;
+        break;
+      }
+    }
+  }
+  if (!updated) {
+    await run(
+      "INSERT INTO submissions (timestamp, formType, source, submittedAt, name, phone, email, program, planName, planPrice, batch, goal, notes, dataJson, paidStatus) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+      rowArgs
+    );
+  }
+  if (formType.toLowerCase() === "trial") {
+    await insertTrialUser(data, str(payload.submittedAt));
+  }
+  if (lap) await insertLapRegistration(payload, data);
+  if (formType.toLowerCase() === "personal_training") await insertPersonalTrainingLead(payload, data);
+  return { ok: true, message: "Submission saved." };
+}
+
+async function submitTrial(payload: Payload) {
+  const data = (payload.data && typeof payload.data === "object" ? payload.data : payload) as Payload;
+  await insertTrialUser(data, str(data.submittedAt || payload.submittedAt));
+  return { ok: true, message: "Trial submitted." };
+}
+
+function registrationFromRow(r: Record<string, unknown>) {
+  let details: Payload = {};
+  try {
+    details = JSON.parse(str(r.dataJson) || "{}") as Payload;
+  } catch {
+    details = {};
+  }
+  return {
+    rowIndex: Number(r._rid) + 1,
+    timestamp: str(r.timestamp),
+    formType: str(r.formType),
+    source: str(r.source),
+    submittedAt: str(r.submittedAt),
+    name: str(r.name),
+    phone: str(r.phone),
+    email: str(r.email),
+    program: str(r.program),
+    planName: str(r.planName),
+    planPrice: str(r.planPrice),
+    batch: str(r.batch),
+    goal: str(r.goal),
+    notes: str(r.notes),
+    paidStatus: str(r.paidStatus || "UNPAID"),
+    age: str(details.age),
+    currentWeight: str(details.currentWeight),
+    targetWeight: str(details.targetWeight),
+    gender: str(details.gender),
+    strengthLevel: str(details.strengthLevel),
+    preferredSlot: str(details.preferredSlot),
+    startDate: str(details.startDate),
+    endDate: str(details.endDate),
+    numberOfDays: str(details.numberOfDays),
+    lapCharges: str(details.lapCharges),
+    shakeCharges: str(details.shakeCharges),
+    comboPrice: str(details.comboPrice),
+  };
+}
+
+async function getRegistrations() {
+  const list = await rows("SELECT rowid AS _rid, * FROM submissions ORDER BY rowid");
+  return { ok: true, registrations: list.map(registrationFromRow) };
+}
+async function getTrialUsers() {
+  const list = await rows("SELECT rowid AS _rid, * FROM trial_users ORDER BY rowid");
+  return {
+    ok: true,
+    data: {
+      users: list.map((r) => ({
+        rowIndex: Number(r._rid) + 1,
+        timestamp: str(r.timestamp),
+        name: str(r.name),
+        email: str(r.email),
+        phone: str(r.phone),
+        age: str(r.age),
+        interests: str(r.interests),
+        submittedAt: str(r.submittedAt),
+      })),
+    },
+  };
+}
+async function getPaymentUsers() {
+  const list = await rows("SELECT rowid AS _rid, * FROM submissions ORDER BY rowid");
+  return { ok: true, data: { users: list.map(registrationFromRow) } };
+}
+async function getPersonalTrainingUsers() {
+  const list = await rows("SELECT rowid AS _rid, * FROM personal_training ORDER BY rowid");
+  return {
+    ok: true,
+    data: {
+      users: list.map((r) => ({
+        rowIndex: Number(r._rid) + 1,
+        timestamp: str(r.timestamp),
+        submittedAt: str(r.submittedAt),
+        name: str(r.name),
+        phone: str(r.phone),
+        email: str(r.email),
+        goal: str(r.goal),
+        preferredSlot: str(r.preferredSlot),
+        notes: str(r.notes),
+        planName: str(r.planName),
+        planPrice: str(r.planPrice),
+      })),
+    },
+  };
+}
+async function deleteUser(sheetName: string, rowIndex: number) {
+  const map: Record<string, string> = { "Trial Users": "trial_users", Submissions: "submissions", "Personal Training": "personal_training", "LAP Registrations": "lap_registrations" };
+  const table = map[sheetName] || "submissions";
+  if (!rowIndex || rowIndex < 2) throw new Error("Invalid row index");
+  await run(`DELETE FROM ${q(table)} WHERE rowid = ?`, [rowIndex - 1]);
+  return { ok: true, message: "User deleted." };
+}
+async function updatePaymentStatus(rowIndex: number, paidStatus: string) {
+  if (!rowIndex || rowIndex < 2) throw new Error("Invalid row index");
+  const normalized = str(paidStatus).toUpperCase() === "PAID" ? "PAID" : "UNPAID";
+  await run("UPDATE submissions SET paidStatus = ? WHERE rowid = ?", [normalized, rowIndex - 1]);
+  return { ok: true, message: "Payment status updated." };
+}
+async function initializeLapTabs() {
+  const lr = await rows("SELECT COUNT(*) AS c FROM lap_registrations");
+  const lp = await rows("SELECT COUNT(*) AS c FROM lap_plans");
+  return { ok: true, message: "LAP tabs initialized.", data: { plansSheet: "lap_plans", registrationsSheet: "lap_registrations", plansRows: Number(lp[0]?.c || 0) + 1, registrationsRows: Number(lr[0]?.c || 0) + 1 } };
+}
+
+
+/* ================= PURCHASES ================= */
+function computeWorkoutExpiry(startYmd: string, durationValue: number, durationUnit: string): string {
+  if (durationUnit === "day") return addDaysYmd(startYmd, durationValue - 1);
+  return addDaysYmd(addMonthsClampedYmd(startYmd, durationValue), -1);
+}
+function computeNutritionExpiryForPkg(startYmd: string, pkg: Payload): string {
+  const dv = num(pkg.duration_value);
+  const validity = num(pkg.shake_validity);
+  if (str(pkg.package_type) === "combo" && dv >= 3 && str(pkg.duration_unit) === "month") {
+    return addDaysYmd(addMonthsClampedYmd(startYmd, dv), -1);
+  }
+  const days = validity > 0 ? validity : Math.max(dv, 1);
+  return addDaysYmd(startYmd, days - 1);
+}
+function pricingSnapshotJson(pkg: Payload): string {
+  return JSON.stringify({
+    package_id: pkg.package_id,
+    package_name: pkg.package_name,
+    package_type: pkg.package_type,
+    duration_value: num(pkg.duration_value),
+    duration_unit: pkg.duration_unit,
+    total_shakes: num(pkg.total_shakes),
+    shake_validity: num(pkg.shake_validity),
+    regular_price: num(pkg.regular_price),
+    final_price: num(pkg.final_price),
+    workout_amount: num(pkg.workout_amount),
+    nutrition_amount: num(pkg.nutrition_amount),
+    discount: num(pkg.discount),
+    snapshot_at: nowIst(),
+  });
+}
+async function nextCardNumber(): Promise<string> {
+  const list = await rows("SELECT card_number FROM nutrition_subscriptions");
+  let max = 0;
+  for (const r of list) {
+    const m = /(\d+)$/.exec(str(r.card_number));
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `LU-SHK-${todayIst().slice(0, 4)}-${String(max + 1).padStart(6, "0")}`;
+}
+async function nextInvoiceNumber(): Promise<string> {
+  const list = await rows("SELECT invoice_number FROM invoices");
+  let max = 0;
+  for (const r of list) {
+    const m = /(\d+)$/.exec(str(r.invoice_number));
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  return `LU-INV-${todayIst().slice(0, 4)}-${String(max + 1).padStart(6, "0")}`;
+}
+async function createInvoiceWithItems(
+  memberId: string,
+  items: { description: string; category: string; quantity: number; unitPrice: number; discount: number; netAmount: number }[],
+  discountAmount: number,
+  totalAmount: number
+) {
+  const invoiceId = await nextId("invoices", "invoice_id", "INV-", 6);
+  const invoiceNumber = await nextInvoiceNumber();
+  const today = todayIst();
+  const subtotal = items.reduce((s, it) => s + num(it.unitPrice) * num(it.quantity || 1), 0);
+  const discount = num(discountAmount);
+  const total = num(totalAmount);
+  await run(
+    "INSERT INTO invoices (invoice_id, invoice_number, member_id, invoice_date, due_date, subtotal, discount, late_fee, tax, total_amount, paid_amount, outstanding_amount, invoice_status, receipt_url) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [invoiceId, invoiceNumber, memberId, today, today, subtotal, discount, 0, 0, total, 0, total, "Pending", ""]
+  );
+  let itemSeq = 0;
+  const existingItems = await rows("SELECT item_id FROM invoice_items");
+  for (const r of existingItems) {
+    const m = /(\d+)$/.exec(str(r.item_id));
+    if (m) itemSeq = Math.max(itemSeq, Number(m[1]));
+  }
+  for (const it of items) {
+    itemSeq += 1;
+    const itemId = "ITM-" + String(itemSeq).padStart(6, "0");
+    const net = num(it.netAmount) || num(it.unitPrice) * num(it.quantity || 1) - num(it.discount);
+    await run(
+      "INSERT INTO invoice_items (item_id, invoice_id, item_description, income_category, quantity, unit_price, discount, net_amount) VALUES (?,?,?,?,?,?,?,?)",
+      [itemId, invoiceId, it.description, it.category, num(it.quantity || 1), num(it.unitPrice), num(it.discount), net]
+    );
+  }
+  return { invoiceId, invoiceNumber, totalAmount: total };
+}
+async function createWorkoutMembershipRecord(memberId: string, pkg: Payload, startYmd: string, comboId: string) {
+  const id = await nextId("workout_memberships", "membership_id", "LU-WM-", 6);
+  const expiry = computeWorkoutExpiry(startYmd, num(pkg.duration_value) || 1, str(pkg.duration_unit));
+  const originalFee = num(pkg.regular_price || pkg.final_price);
+  const finalFee = num(pkg.final_price);
+  const discount = num(pkg.discount) || Math.max(originalFee - finalFee, 0);
+  await run(
+    "INSERT INTO workout_memberships (membership_id, member_id, package_id, combo_id, start_date, expiry_date, original_fee, discount, final_fee, payment_status, membership_status, pricing_snapshot, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [id, memberId, str(pkg.package_id), comboId || "", startYmd, expiry, originalFee, discount, finalFee, "Pending", "Pending Payment", pricingSnapshotJson(pkg), nowIst()]
+  );
+  return { membershipId: id, startDate: startYmd, expiryDate: expiry, finalFee };
+}
+async function createNutritionSubscriptionRecord(memberId: string, pkg: Payload, startYmd: string, comboId: string) {
+  const id = await nextId("nutrition_subscriptions", "subscription_id", "LU-NS-", 6);
+  const card = await nextCardNumber();
+  const expiry = computeNutritionExpiryForPkg(startYmd, pkg);
+  const total = num(pkg.total_shakes);
+  const amount = num(pkg.nutrition_amount) > 0 ? num(pkg.nutrition_amount) : num(pkg.final_price);
+  await run(
+    "INSERT INTO nutrition_subscriptions (subscription_id, member_id, package_id, combo_id, card_number, subscription_mode, start_date, expiry_date, total_shakes, consumed_shakes, remaining_shakes, amount, payment_status, subscription_status, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [id, memberId, str(pkg.package_id), comboId || "", card, "DIGITAL", startYmd, expiry, total, 0, total, amount, "Pending", "Pending Payment", nowIst()]
+  );
+  return { subscriptionId: id, cardNumber: card, startDate: startYmd, expiryDate: expiry, totalShakes: total, amount };
+}
+
+async function createWorkoutPurchase(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const pkg = await getPackageById(str(payload.packageId ?? payload.package_id));
+  if (!pkg) return { ok: false, message: "Package not found." };
+  if (["combo", "nutrition"].includes(str(pkg.package_type))) return { ok: false, message: "Selected package is not a workout membership." };
+  const member = await upsertMember((payload.member as Payload) || payload);
+  const startYmd = str(payload.startDate || todayIst());
+  const membership = await createWorkoutMembershipRecord(member.memberId, pkg, startYmd, "");
+  const invoice = await createInvoiceWithItems(
+    member.memberId,
+    [{ description: str(pkg.package_name), category: "Workout", quantity: 1, unitPrice: num(pkg.regular_price || pkg.final_price), discount: num(pkg.discount), netAmount: num(pkg.final_price) }],
+    num(pkg.discount),
+    num(pkg.final_price)
+  );
+  const result = { memberId: member.memberId, membershipId: membership.membershipId, startDate: membership.startDate, expiryDate: membership.expiryDate, amount: membership.finalFee, invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber };
+  await saveIdempotent(idemKey, result);
+  return { ok: true, ...result };
+}
+async function createNutritionPurchase(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const pkg = await getPackageById(str(payload.packageId ?? payload.package_id));
+  if (!pkg) return { ok: false, message: "Package not found." };
+  if (str(pkg.package_type) !== "nutrition") return { ok: false, message: "Selected package is not a nutrition package." };
+  const member = await upsertMember((payload.member as Payload) || payload);
+  const startYmd = str(payload.startDate || todayIst());
+  const sub = await createNutritionSubscriptionRecord(member.memberId, pkg, startYmd, "");
+  const invoice = await createInvoiceWithItems(
+    member.memberId,
+    [{ description: str(pkg.package_name), category: "Nutrition", quantity: 1, unitPrice: num(pkg.regular_price || pkg.final_price), discount: num(pkg.discount), netAmount: num(pkg.final_price) }],
+    num(pkg.discount),
+    num(pkg.final_price)
+  );
+  const result = { memberId: member.memberId, subscriptionId: sub.subscriptionId, cardNumber: sub.cardNumber, startDate: sub.startDate, expiryDate: sub.expiryDate, totalShakes: sub.totalShakes, amount: sub.amount, invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber };
+  await saveIdempotent(idemKey, result);
+  return { ok: true, ...result };
+}
+async function createComboPurchase(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const pkg = await getPackageById(str(payload.packageId ?? payload.package_id));
+  if (!pkg) return { ok: false, message: "Package not found." };
+  if (str(pkg.package_type) !== "combo") return { ok: false, message: "Selected package is not a combo package." };
+  const member = await upsertMember((payload.member as Payload) || payload);
+  const startYmd = str(payload.startDate || todayIst());
+  const comboId = await nextId("combo_subscriptions", "combo_id", "LU-CMB-", 6);
+
+  const workoutPkg: Payload = {
+    package_id: str(pkg.package_id) + "-WORKOUT",
+    package_name: str(pkg.package_name) + " (Workout)",
+    package_type: "combo_workout",
+    duration_value: num(pkg.duration_value),
+    duration_unit: str(pkg.duration_unit),
+    total_shakes: 0,
+    shake_validity: 0,
+    regular_price: num(pkg.workout_amount) + num(pkg.discount),
+    final_price: num(pkg.workout_amount),
+    workout_amount: num(pkg.workout_amount),
+    nutrition_amount: 0,
+    discount: num(pkg.discount),
+  };
+  const nutritionPkg: Payload = {
+    package_id: str(pkg.package_id) + "-SHAKE",
+    package_name: str(pkg.package_name) + " (Shakes)",
+    package_type: "combo_nutrition",
+    duration_value: num(pkg.duration_value),
+    duration_unit: str(pkg.duration_unit),
+    total_shakes: num(pkg.total_shakes),
+    shake_validity: num(pkg.shake_validity),
+    regular_price: num(pkg.nutrition_amount),
+    final_price: num(pkg.nutrition_amount),
+    workout_amount: 0,
+    nutrition_amount: num(pkg.nutrition_amount),
+    discount: 0,
+  };
+
+  const membership = await createWorkoutMembershipRecord(member.memberId, workoutPkg, startYmd, comboId);
+  const sub = await createNutritionSubscriptionRecord(member.memberId, nutritionPkg, startYmd, comboId);
+
+  await run(
+    "INSERT INTO combo_subscriptions (combo_id, member_id, package_id, workout_membership_id, nutrition_subscription_id, regular_workout_amount, workout_discount, final_workout_amount, nutrition_amount, final_combo_amount, payment_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+    [comboId, member.memberId, str(pkg.package_id), membership.membershipId, sub.subscriptionId, num(pkg.workout_amount) + num(pkg.discount), num(pkg.discount), num(pkg.workout_amount), num(pkg.nutrition_amount), num(pkg.final_price), "", nowIst()]
+  );
+
+  const invoice = await createInvoiceWithItems(
+    member.memberId,
+    [
+      { description: str(pkg.package_name) + " - Workout", category: "Workout", quantity: 1, unitPrice: num(pkg.workout_amount) + num(pkg.discount), discount: num(pkg.discount), netAmount: num(pkg.workout_amount) },
+      { description: str(pkg.package_name) + " - Nutrition", category: "Nutrition", quantity: 1, unitPrice: num(pkg.nutrition_amount), discount: 0, netAmount: num(pkg.nutrition_amount) },
+    ],
+    num(pkg.discount),
+    num(pkg.final_price)
+  );
+
+  const result = { memberId: member.memberId, comboId, membershipId: membership.membershipId, subscriptionId: sub.subscriptionId, cardNumber: sub.cardNumber, startDate: startYmd, workoutExpiryDate: membership.expiryDate, nutritionExpiryDate: sub.expiryDate, totalShakes: sub.totalShakes, comboAmount: num(pkg.final_price), invoiceId: invoice.invoiceId, invoiceNumber: invoice.invoiceNumber };
+  await saveIdempotent(idemKey, result);
+  return { ok: true, ...result };
+}
+
+/* ================= SHAKE SYSTEM ================= */
+async function getSubscriptionById(subscriptionId: string) {
+  const list = await rows("SELECT * FROM nutrition_subscriptions WHERE subscription_id = ? LIMIT 1", [subscriptionId]);
+  return list[0] || null;
+}
+function subscriptionRedeemable(sub: Record<string, unknown> | null, todayYmd: string): { ok: boolean; message: string } {
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  if (str(sub.payment_status) !== "Paid") return { ok: false, message: "Subscription is not paid." };
+  if (!["Active", "Low Balance"].includes(str(sub.subscription_status))) return { ok: false, message: "Subscription is not active." };
+  if (str(sub.expiry_date) < todayYmd) return { ok: false, message: "Subscription has expired." };
+  if (num(sub.remaining_shakes) <= 0) return { ok: false, message: "No shakes remaining." };
+  return { ok: true, message: "" };
+}
+async function createShakeRequest(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const qty = Math.max(1, num(payload.quantity || 1));
+  const sub = await getSubscriptionById(str(payload.subscriptionId ?? payload.subscription_id));
+  const valid = subscriptionRedeemable(sub, todayIst());
+  if (!valid.ok) return { ok: false, message: valid.message };
+  if (num(sub?.remaining_shakes) < qty) return { ok: false, message: "Insufficient shake balance." };
+  if (payload.memberId && str(payload.memberId) !== str(sub?.member_id)) return { ok: false, message: "Subscription does not belong to member." };
+  const pending = await rows("SELECT request_id FROM shake_requests WHERE subscription_id = ? AND request_status = 'PENDING' LIMIT 1", [str(sub?.subscription_id)]);
+  if (pending.length) return { ok: false, message: "A pending shake request already exists for this subscription." };
+  const requestId = await nextId("shake_requests", "request_id", "LU-SRQ-", 6);
+  await run(
+    "INSERT INTO shake_requests (request_id, member_id, subscription_id, requested_quantity, requested_at, request_status, request_source, approved_by, approved_at, rejection_reason, rejected_at, transaction_id, idempotency_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [requestId, str(sub?.member_id), str(sub?.subscription_id), qty, nowIst(), "PENDING", str(payload.source || "MEMBER"), "", "", "", "", "", idemKey]
+  );
+  const result = { requestId, subscriptionId: str(sub?.subscription_id), quantity: qty, status: "PENDING" };
+  await saveIdempotent(idemKey, result);
+  return { ok: true, message: "Shake request submitted. Awaiting approval.", ...result };
+}
+async function cancelShakeRequest(requestId: string, memberId?: string) {
+  const list = await rows("SELECT * FROM shake_requests WHERE request_id = ? LIMIT 1", [str(requestId)]);
+  if (!list.length) return { ok: false, message: "Request not found." };
+  if (memberId && str(list[0].member_id) !== str(memberId)) return { ok: false, message: "Not authorized." };
+  if (str(list[0].request_status) !== "PENDING") return { ok: false, message: "Only pending requests can be cancelled." };
+  await run("UPDATE shake_requests SET request_status = 'CANCELLED' WHERE request_id = ?", [str(requestId)]);
+  return { ok: true, message: "Request cancelled." };
+}
+async function approveShakeRequest(requestId: string, approvedBy: string) {
+  const list = await rows("SELECT * FROM shake_requests WHERE request_id = ? LIMIT 1", [str(requestId)]);
+  if (!list.length) return { ok: false, message: "Request not found." };
+  const req = list[0];
+  if (str(req.request_status) !== "PENDING") return { ok: false, message: "Request is no longer pending." };
+  const qty = Math.max(1, num(req.requested_quantity || 1));
+  const sub = await getSubscriptionById(str(req.subscription_id));
+  const valid = subscriptionRedeemable(sub, todayIst());
+  if (!valid.ok) return { ok: false, message: valid.message };
+  if (num(sub?.remaining_shakes) < qty) return { ok: false, message: "Insufficient shake balance." };
+  const priorBalance = num(sub?.remaining_shakes);
+  const newBalance = priorBalance - qty;
+  const newConsumed = num(sub?.consumed_shakes) + qty;
+  const newStatus = newBalance <= 0 ? "Exhausted" : newBalance <= 2 ? "Low Balance" : "Active";
+  await run("UPDATE nutrition_subscriptions SET consumed_shakes = ?, remaining_shakes = ?, subscription_status = ? WHERE subscription_id = ?", [newConsumed, newBalance, newStatus, str(sub?.subscription_id)]);
+  const txId = await nextId("shake_transactions", "transaction_id", "LU-TXN-", 7);
+  const now = nowIst();
+  await run(
+    "INSERT INTO shake_transactions (transaction_id, request_id, member_id, subscription_id, transaction_type, quantity, previous_balance, updated_balance, transaction_date, transaction_time, approved_by, reversal_reference, reversal_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [txId, str(requestId), str(sub?.member_id), str(sub?.subscription_id), "REDEEM", qty, priorBalance, newBalance, now.slice(0, 10), now.slice(11), approvedBy || "admin", "", ""]
+  );
+  await run("UPDATE shake_requests SET request_status = 'APPROVED', approved_by = ?, approved_at = ?, transaction_id = ? WHERE request_id = ?", [approvedBy || "admin", nowIst(), txId, str(requestId)]);
+  await appendAudit(approvedBy || "admin", "staff", "APPROVE_SHAKE", "Shake_Request", str(requestId), String(priorBalance), String(newBalance), "Approved shake redemption");
+  return { ok: true, message: "Shake approved and deducted.", transactionId: txId, previousBalance: priorBalance, updatedBalance: newBalance, subscriptionStatus: newStatus };
+}
+async function rejectShakeRequest(requestId: string, reason: string, rejectedBy: string) {
+  const list = await rows("SELECT * FROM shake_requests WHERE request_id = ? LIMIT 1", [str(requestId)]);
+  if (!list.length) return { ok: false, message: "Request not found." };
+  if (str(list[0].request_status) !== "PENDING") return { ok: false, message: "Request is not pending." };
+  if (!str(reason).trim()) return { ok: false, message: "Rejection reason is required." };
+  await run("UPDATE shake_requests SET request_status = 'REJECTED', rejection_reason = ?, rejected_at = ?, approved_by = ? WHERE request_id = ?", [str(reason), nowIst(), rejectedBy || "admin", str(requestId)]);
+  return { ok: true, message: "Request rejected." };
+}
+async function listShakeRequests(status?: string) {
+  const all = await rows("SELECT * FROM shake_requests");
+  const wanted = str(status || "PENDING").toUpperCase();
+  const members = await rows("SELECT member_id, full_name FROM members");
+  const memberName: Record<string, string> = {};
+  for (const m of members) memberName[str(m.member_id)] = str(m.full_name);
+  const out = [];
+  for (const obj of all) {
+    if (status && str(obj.request_status).toUpperCase() !== wanted) continue;
+    const sub = await getSubscriptionById(str(obj.subscription_id));
+    out.push({
+      ...obj,
+      member_name: memberName[str(obj.member_id)] || "",
+      card_number: sub ? str(sub.card_number) : "",
+      package_id: sub ? str(sub.package_id) : "",
+      remaining_shakes: sub ? str(sub.remaining_shakes) : "",
+      expiry_date: sub ? str(sub.expiry_date) : "",
+    });
+  }
+  return { ok: true, requests: out };
+}
+async function redeemShakeDirect(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const qty = Math.max(1, num(payload.quantity || 1));
+  const sub = await getSubscriptionById(str(payload.subscriptionId ?? payload.subscription_id));
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  if (payload.memberId && str(payload.memberId) !== str(sub.member_id)) return { ok: false, message: "Subscription does not belong to member." };
+  if (qty > 1 && !payload.confirmMultiple) return { ok: false, message: "Multiple shakes on the same day require explicit staff confirmation." };
+  const created = await createShakeRequest({ subscriptionId: sub.subscription_id, memberId: sub.member_id, quantity: qty, source: "STAFF", idempotencyKey: "" });
+  if (!created.ok) return created;
+  const createdRequestId = (created as { requestId?: string }).requestId;
+  if (!createdRequestId) return { ok: false, message: "Failed to create shake request." };
+  const approved = await approveShakeRequest(createdRequestId, str(payload.servedBy || payload.staffId || "admin"));
+  if (!approved.ok) return approved;
+  await saveIdempotent(idemKey, approved);
+  return approved;
+}
+async function reverseShakeTransaction(transactionId: string, reason: string, adminId: string) {
+  if (!str(reason).trim()) return { ok: false, message: "Reversal reason is required." };
+  const list = await rows("SELECT * FROM shake_transactions WHERE transaction_id = ? LIMIT 1", [str(transactionId)]);
+  if (!list.length) return { ok: false, message: "Transaction not found." };
+  const tx = list[0];
+  if (str(tx.transaction_type) !== "REDEEM") return { ok: false, message: "Only redemption transactions can be reversed." };
+  if (str(tx.reversal_reference)) return { ok: false, message: "Transaction already reversed." };
+  const qty = num(tx.quantity || 1);
+  const sub = await getSubscriptionById(str(tx.subscription_id));
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  const priorBalance = num(sub.remaining_shakes);
+  const newBalance = priorBalance + qty;
+  const newConsumed = Math.max(0, num(sub.consumed_shakes) - qty);
+  const newStatus = newBalance <= 0 ? "Exhausted" : newBalance <= 2 ? "Low Balance" : "Active";
+  await run("UPDATE nutrition_subscriptions SET consumed_shakes = ?, remaining_shakes = ?, subscription_status = ? WHERE subscription_id = ?", [newConsumed, newBalance, newStatus, str(sub.subscription_id)]);
+  const reversalTxId = await nextId("shake_transactions", "transaction_id", "LU-TXN-", 7);
+  const now = nowIst();
+  await run(
+    "INSERT INTO shake_transactions (transaction_id, request_id, member_id, subscription_id, transaction_type, quantity, previous_balance, updated_balance, transaction_date, transaction_time, approved_by, reversal_reference, reversal_reason) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [reversalTxId, str(tx.request_id), str(tx.member_id), str(tx.subscription_id), "REVERSAL", qty, priorBalance, newBalance, now.slice(0, 10), now.slice(11), adminId || "admin", str(transactionId), str(reason)]
+  );
+  await run("UPDATE shake_transactions SET reversal_reference = ?, reversal_reason = ? WHERE transaction_id = ?", [reversalTxId, str(reason), str(transactionId)]);
+  await appendAudit(adminId || "admin", "admin", "REVERSE_SHAKE", "Shake_Transaction", str(transactionId), String(priorBalance), String(newBalance), str(reason));
+  return { ok: true, message: "Transaction reversed.", reversalTransactionId: reversalTxId, updatedBalance: newBalance };
+}
+async function getSubscriptionCard(subscriptionId: string) {
+  const sub = await getSubscriptionById(subscriptionId);
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  const members = await rows("SELECT member_id, full_name FROM members WHERE member_id = ? LIMIT 1", [str(sub.member_id)]);
+  const member = members[0] || {};
+  const history = await rows("SELECT * FROM shake_transactions WHERE subscription_id = ? ORDER BY rowid", [str(subscriptionId)]);
+  return {
+    ok: true,
+    card: {
+      cardNumber: str(sub.card_number),
+      memberName: str(member.full_name),
+      memberId: str(sub.member_id),
+      packageId: str(sub.package_id),
+      purchaseDate: str(sub.created_at),
+      startDate: str(sub.start_date),
+      expiryDate: str(sub.expiry_date),
+      totalShakes: num(sub.total_shakes),
+      consumedShakes: num(sub.consumed_shakes),
+      remainingShakes: num(sub.remaining_shakes),
+      status: str(sub.subscription_status),
+      paymentStatus: str(sub.payment_status),
+    },
+    history,
+  };
+}
+
+/* ================= POLICIES ================= */
+async function publishPolicy(policyType: string, content: unknown, publishedBy: string) {
+  if (!policyType) return { ok: false, message: "Policy type is required." };
+  const list = await rows("SELECT version_id, version, active FROM policy_versions WHERE policy_type = ?", [str(policyType)]);
+  let maxVersion = 0;
+  for (const r of list) {
+    maxVersion = Math.max(maxVersion, num(r.version));
+    if (str(r.active) === "true") {
+      await run("UPDATE policy_versions SET active = 'false' WHERE version_id = ?", [str(r.version_id)]);
+    }
+  }
+  const version = maxVersion + 1;
+  const versionId = await nextId("policy_versions", "version_id", "POL-", 6);
+  const contentJson = typeof content === "string" ? content : JSON.stringify(content);
+  await run("INSERT INTO policy_versions (version_id, policy_type, version, content_json, published_at, published_by, active) VALUES (?,?,?,?,?,?,?)", [
+    versionId,
+    str(policyType),
+    version,
+    contentJson,
+    nowIst(),
+    str(publishedBy || "admin"),
+    "true",
+  ]);
+  await appendAudit(publishedBy || "admin", "admin", "PUBLISH_POLICY", "Policy", str(policyType), String(maxVersion), String(version), "");
+  return { ok: true, version, versionId };
+}
+async function getPublishedPolicy(policyType: string) {
+  const list = await rows("SELECT * FROM policy_versions WHERE policy_type = ? AND active = 'true' ORDER BY version DESC LIMIT 1", [str(policyType)]);
+  if (!list.length) return { ok: false, message: "No published policy found." };
+  const p = list[0];
+  return { ok: true, policy: { version_id: p.version_id, policy_type: p.policy_type, version: p.version, content_json: p.content_json, published_at: p.published_at, published_by: p.published_by, active: p.active } };
+}
+async function policyVersionHistory(policyType?: string) {
+  const list = policyType ? await rows("SELECT * FROM policy_versions WHERE policy_type = ?", [str(policyType)]) : await rows("SELECT * FROM policy_versions");
+  return { ok: true, history: list };
+}
+async function acceptPolicy(payload: Payload) {
+  if (!payload.memberId || !payload.policyType) return { ok: false, message: "Member and policy type are required." };
+  let version: unknown = payload.policyVersion;
+  if (!version) {
+    const pub = await getPublishedPolicy(str(payload.policyType));
+    version = pub.ok ? (pub.policy as Payload).version : 1;
+  }
+  const id = await nextId("policy_acceptance", "acceptance_id", "ACC-", 7);
+  await run("INSERT INTO policy_acceptance (acceptance_id, member_id, policy_type, policy_version, accepted_at) VALUES (?,?,?,?,?)", [id, str(payload.memberId), str(payload.policyType), str(version), nowIst()]);
+  return { ok: true, acceptanceId: id, policyVersion: version };
+}
+
+/* ================= NOTIFICATIONS / UNSUBSCRIBE ================= */
+async function queueNotification(payload: Payload) {
+  const testMode = (await getSetting("notification_test_mode")) !== "false";
+  const idemKey = str(payload.idempotencyKey);
+  if (idemKey) {
+    const existing = await rows("SELECT queue_id FROM email_queue WHERE idempotency_key = ? LIMIT 1", [idemKey]);
+    if (existing.length) return { ok: true, duplicate: true };
+  }
+  const queueId = await nextId("email_queue", "queue_id", "QUE-", 7);
+  const status = testMode ? "TEST_SUPPRESSED" : "QUEUED";
+  await run(
+    "INSERT INTO email_queue (queue_id, member_id, recipient_email, template_id, related_entity_id, payload, scheduled_at, status, retry_count, idempotency_key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+    [queueId, str(payload.memberId), normEmail(payload.recipientEmail), str(payload.templateName), str(payload.relatedEntityId), JSON.stringify(payload.payload || {}), nowIst(), status, 0, idemKey]
+  );
+  return { ok: true, queueId, status };
+}
+async function listEmailQueue() {
+  const q = await rows("SELECT * FROM email_queue");
+  return { ok: true, queue: q };
+}
+async function unsubscribeEmail(email: string, source: string) {
+  const norm = normEmail(email);
+  if (!norm) return { ok: false, message: "Email is required." };
+  const existing = await rows("SELECT rowid AS rid FROM email_unsubscribes WHERE email = ? LIMIT 1", [norm]);
+  if (existing.length) {
+    await run("UPDATE email_unsubscribes SET source = ?, unsubscribed_at = ? WHERE rowid = ?", [str(source || "link"), nowIst(), Number(existing[0].rid)]);
+  } else {
+    await run("INSERT INTO email_unsubscribes (email, source, unsubscribed_at) VALUES (?,?,?)", [norm, str(source || "link"), nowIst()]);
+  }
+  return { ok: true, message: "Unsubscribed." };
+}
+
+/* ================= REPORTS / MISC ================= */
+async function listMembers() {
+  const m = await rows("SELECT * FROM members");
+  return { ok: true, members: m };
+}
+async function getAuditLogs() {
+  const a = await rows("SELECT * FROM audit_logs");
+  return { ok: true, logs: a };
+}
+async function computeLateFee(dueDate: string, asOfDate?: string) {
+  const due = parseYmd(dueDate);
+  const asOf = parseYmd(asOfDate || todayIst());
+  const days = Math.floor((asOf - due) / 86400000);
+  const grace = await getSettingNumber("late_fee_grace_days", 5);
+  const fee6to10 = await getSettingNumber("late_fee_day6_to_10", 200);
+  const fee11plus = await getSettingNumber("late_fee_day11_plus", 500);
+  let fee = 0;
+  if (days > grace + 5) fee = fee11plus;
+  else if (days > grace) fee = fee6to10;
+  return { ok: true, daysOverdue: Math.max(days, 0), lateFee: fee };
+}
+async function getDashboardSummary(asOfDate?: string) {
+  const today = asOfDate || todayIst();
+  const wm = await rows("SELECT * FROM workout_memberships");
+  const ns = await rows("SELECT * FROM nutrition_subscriptions");
+  const tx = await rows("SELECT * FROM shake_transactions");
+  const activeWm = wm.filter((m) => ["Active", "Expiring Soon"].includes(str(m.membership_status)));
+  const activeNs = ns.filter((s) => ["Active", "Low Balance"].includes(str(s.subscription_status)));
+  let totalShakesSold = 0;
+  let totalConsumed = 0;
+  let totalRemaining = 0;
+  for (const s of ns) {
+    totalShakesSold += num(s.total_shakes);
+    totalConsumed += num(s.consumed_shakes);
+    totalRemaining += num(s.remaining_shakes);
+  }
+  let servedToday = 0;
+  for (const x of tx) {
+    if (str(x.transaction_type) === "REDEEM" && str(x.transaction_date) === today) servedToday += num(x.quantity);
+  }
+  let workoutRevenue = 0;
+  let nutritionRevenue = 0;
+  for (const m of wm) if (str(m.payment_status) === "Paid") workoutRevenue += num(m.final_fee);
+  for (const s of ns) if (str(s.payment_status) === "Paid") nutritionRevenue += num(s.amount);
+  const expiringWorkout = activeWm.filter((m) => str(m.expiry_date) >= today && str(m.expiry_date) <= addDaysYmd(today, 7)).length;
+  const expiringNutrition = activeNs.filter((s) => str(s.expiry_date) >= today && str(s.expiry_date) <= addDaysYmd(today, 7)).length;
+  const unique: Record<string, boolean> = {};
+  for (const m of activeWm) unique[str(m.member_id)] = true;
+  for (const s of activeNs) unique[str(s.member_id)] = true;
+  return {
+    ok: true,
+    asOf: today,
+    totalActiveMembers: Object.keys(unique).length,
+    activeWorkoutMemberships: activeWm.length,
+    activeShakeSubscriptions: activeNs.length,
+    totalShakesSold,
+    totalShakesConsumed: totalConsumed,
+    totalRemainingShakes: totalRemaining,
+    shakesServedToday: servedToday,
+    expiringWorkoutMemberships: expiringWorkout,
+    expiringShakeSubscriptions: expiringNutrition,
+    workoutRevenue,
+    nutritionRevenue,
+    totalRevenue: workoutRevenue + nutritionRevenue,
+  };
+}
+async function getReports(type?: string) {
+  const map: Record<string, string> = { nutrition: "nutrition_subscriptions", workout: "workout_memberships", combo: "combo_subscriptions" };
+  const table = map[str(type)] || "payments";
+  const list = await rows(`SELECT * FROM ${q(table)}`);
+  return { ok: true, type: str(type) || "payments", rows: list };
+}
+
+async function activateWorkoutMembership(membershipId: string) {
+  const list = await rows("SELECT start_date FROM workout_memberships WHERE membership_id = ? LIMIT 1", [membershipId]);
+  if (!list.length) return;
+  const status = str(list[0].start_date) > todayIst() ? "Scheduled" : "Active";
+  await run("UPDATE workout_memberships SET payment_status = 'Paid', membership_status = ? WHERE membership_id = ?", [status, membershipId]);
+}
+async function activateNutritionSubscription(subscriptionId: string) {
+  const list = await rows("SELECT start_date FROM nutrition_subscriptions WHERE subscription_id = ? LIMIT 1", [subscriptionId]);
+  if (!list.length) return;
+  const status = str(list[0].start_date) > todayIst() ? "Scheduled" : "Active";
+  await run("UPDATE nutrition_subscriptions SET payment_status = 'Paid', subscription_status = ? WHERE subscription_id = ?", [status, subscriptionId]);
+}
+async function activateCombo(comboId: string) {
+  const list = await rows("SELECT * FROM combo_subscriptions WHERE combo_id = ? LIMIT 1", [comboId]);
+  if (!list.length) return;
+  await activateWorkoutMembership(str(list[0].workout_membership_id));
+  await activateNutritionSubscription(str(list[0].nutrition_subscription_id));
+}
+async function recordPayment(payload: Payload) {
+  const idemKey = str(payload.idempotencyKey ?? payload.idempotency_key);
+  const existing = await findIdempotent(idemKey);
+  if (existing) return { ...existing, ok: true, duplicate: true };
+  const amountPaid = num(payload.amountPaid ?? payload.amount);
+  if (amountPaid <= 0) return { ok: false, message: "Payment amount must be greater than zero." };
+  const paymentId = await nextId("payments", "payment_id", "LU-PAY-", 7);
+  const today = todayIst();
+  const method = str(payload.paymentMethod ?? payload.payment_method ?? "Cash");
+  const invoiceId = str(payload.invoiceId);
+  let invoice: Record<string, unknown> | null = null;
+  if (invoiceId) {
+    const invList = await rows("SELECT * FROM invoices WHERE invoice_id = ? LIMIT 1", [invoiceId]);
+    invoice = invList[0] || null;
+  }
+  const amountDue = invoice ? num(invoice.total_amount) : amountPaid;
+  const paidSoFar = invoice ? num(invoice.paid_amount) : 0;
+  const newPaid = paidSoFar + amountPaid;
+  const outstanding = Math.max(0, amountDue - newPaid);
+  const payStatus = outstanding <= 0 ? "Paid" : newPaid > 0 ? "Partially Paid" : "Pending";
+  await run(
+    "INSERT INTO payments (payment_id, member_id, invoice_id, purchase_type, purchase_reference, amount_due, amount_paid, payment_method, payment_reference, payment_date, payment_status, recorded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [paymentId, str(payload.memberId || (invoice ? invoice.member_id : "")), invoiceId, str(payload.purchaseType), str(payload.purchaseReference), amountDue, amountPaid, method, str(payload.paymentReference), today, payStatus, str(payload.recordedBy || "admin"), nowIst()]
+  );
+  if (invoice) {
+    await run("UPDATE invoices SET paid_amount = ?, outstanding_amount = ?, invoice_status = ? WHERE invoice_id = ?", [newPaid, outstanding, payStatus, invoiceId]);
+  }
+  if (payStatus === "Paid") {
+    const pType = str(payload.purchaseType).toLowerCase();
+    const pRef = str(payload.purchaseReference);
+    if (pType === "workout" && pRef) await activateWorkoutMembership(pRef);
+    if (pType === "nutrition" && pRef) await activateNutritionSubscription(pRef);
+    if (pType === "combo" && pRef) await activateCombo(pRef);
+  }
+  await appendAudit(str(payload.recordedBy || "admin"), "staff", "RECORD_PAYMENT", "Payment", paymentId, String(paidSoFar), String(newPaid), method);
+  const result = { paymentId, invoiceId, amountPaid, paymentStatus: payStatus, outstanding };
+  await saveIdempotent(idemKey, result);
+  return { ok: true, message: "Payment recorded.", ...result };
+}
+
+async function getMemberDashboard(memberId: string) {
+  const m = await rows("SELECT * FROM members WHERE member_id = ? LIMIT 1", [str(memberId)]);
+  if (!m.length) return { ok: false, message: "Member not found." };
+  const wm = await rows("SELECT * FROM workout_memberships WHERE member_id = ?", [str(memberId)]);
+  const ns = await rows("SELECT * FROM nutrition_subscriptions WHERE member_id = ?", [str(memberId)]);
+  const cs = await rows("SELECT * FROM combo_subscriptions WHERE member_id = ?", [str(memberId)]);
+  const pay = await rows("SELECT * FROM payments WHERE member_id = ?", [str(memberId)]);
+  return { ok: true, member: m[0], workoutMemberships: wm, nutritionSubscriptions: ns, combos: cs, payments: pay };
+}
+

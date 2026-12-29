@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { loadCmsConfigFromRemote, sendSubmissionEmails } from "@/lib/email";
+import { callAppsScript } from "@/lib/appsScript";
 
 type TrialOfferStatus = "eligible" | "already_redeemed";
 
@@ -56,39 +57,7 @@ function markTrialOfferRedeemed(phone: string, email: string) {
   }
 }
 
-function getSubmitUrls(): string[] {
-  const directUrls = [
-    process.env.APPS_SCRIPT_FORM_URL,
-    process.env.APPS_SCRIPT_CMS_WRITE_URL,
-    process.env.APPS_SCRIPT_CMS_URL,
-  ].filter(Boolean) as string[];
-
-  const deploymentId = process.env.NEXT_PUBLIC_APPSCRIPT_DEPLOYMENT_ID;
-  const deploymentUrl = deploymentId
-    ? `https://script.google.com/macros/s/${deploymentId}/exec`
-    : null;
-
-  return Array.from(new Set([...directUrls, ...(deploymentUrl ? [deploymentUrl] : [])]));
-}
-
-function looksLikeHtml(text: string): boolean {
-  const trimmed = text.trim().toLowerCase();
-  return trimmed.startsWith("<!doctype html") || trimmed.startsWith("<html");
-}
-
 export async function POST(request: Request) {
-  const submitUrls = getSubmitUrls();
-
-  if (submitUrls.length === 0) {
-    return NextResponse.json(
-      {
-        ok: false,
-        message: "Apps Script URL is not configured.",
-      },
-      { status: 500 }
-    );
-  }
-
   try {
     const payload = await request.json();
     const data = payload && typeof payload.data === "object" ? payload.data : {};
@@ -149,86 +118,57 @@ export async function POST(request: Request) {
       submittedAt: new Date().toISOString(),
     });
 
-    let lastError = "";
+    const submissionPayload = JSON.parse(requestBody) as Record<string, unknown>;
+    const result = await callAppsScript({ action: "saveSubmission", ...submissionPayload });
+    if (!result.ok || !(result.data as { ok?: boolean })?.ok) {
+      return NextResponse.json(
+        { ok: false, message: String(result.data?.message || "Failed to submit form data.") },
+        { status: 502 }
+      );
+    }
 
-    for (const submitUrl of submitUrls) {
-      try {
-        const response = await fetch(submitUrl, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: requestBody,
-          cache: "no-store",
-        });
-
-        const text = await response.text();
-
-        if (!response.ok) {
-          lastError = `Request failed with ${response.status}`;
-          continue;
-        }
-
-        if (looksLikeHtml(text)) {
-          lastError = "Apps Script returned HTML instead of JSON";
-          continue;
-        }
-
-        if (isTrialSubmission) {
-          markTrialOfferRedeemed(phone, email);
-        }
-
-        return NextResponse.json(
-          {
-            ok: true,
-            message: text || "Submission forwarded to Apps Script.",
-            target: submitUrl,
-            offerStatus: isTrialSubmission ? trialOfferStatus : undefined,
-            email: await (async () => {
-              try {
-                return await sendSubmissionEmails({
-                  formType: String(payload.formType || ""),
-                  submittedAt: new Date().toISOString(),
-                  name,
-                  email,
-                  phone,
-                  program: String((mergedData as Record<string, unknown>).program || ""),
-                  planName: String((mergedData as Record<string, unknown>).planName || ""),
-                  planPrice: String((mergedData as Record<string, unknown>).planPrice || ""),
-                  goal: String((mergedData as Record<string, unknown>).goal || ""),
-                  batch: String((mergedData as Record<string, unknown>).batch || ""),
-                  age: String((mergedData as Record<string, unknown>).age || ""),
-                  gender: String((mergedData as Record<string, unknown>).gender || ""),
-                  strengthLevel: String((mergedData as Record<string, unknown>).strengthLevel || ""),
-                  preferredSlot: String((mergedData as Record<string, unknown>).preferredSlot || ""),
-                  notes: String((mergedData as Record<string, unknown>).notes || ""),
-                  currentWeight: String((mergedData as Record<string, unknown>).currentWeight || ""),
-                  targetWeight: String((mergedData as Record<string, unknown>).targetWeight || ""),
-                  startDate: String((mergedData as Record<string, unknown>).startDate || ""),
-                  endDate: String((mergedData as Record<string, unknown>).endDate || ""),
-                });
-              } catch (mailError) {
-                return {
-                  ok: false,
-                  skipped: false,
-                  error: mailError instanceof Error ? mailError.message : "Email failed",
-                };
-              }
-            })(),
-          },
-          { status: 200 }
-        );
-      } catch (innerError) {
-        lastError = innerError instanceof Error ? innerError.message : "Submission request failed";
-      }
+    if (isTrialSubmission) {
+      markTrialOfferRedeemed(phone, email);
     }
 
     return NextResponse.json(
       {
-        ok: false,
-        message: lastError || "Failed to submit form data to Apps Script.",
+        ok: true,
+        message: "Submission saved.",
+        offerStatus: isTrialSubmission ? trialOfferStatus : undefined,
+        email: await (async () => {
+          try {
+            return await sendSubmissionEmails({
+              formType: String(payload.formType || ""),
+              submittedAt: new Date().toISOString(),
+              name,
+              email,
+              phone,
+              program: String((mergedData as Record<string, unknown>).program || ""),
+              planName: String((mergedData as Record<string, unknown>).planName || ""),
+              planPrice: String((mergedData as Record<string, unknown>).planPrice || ""),
+              goal: String((mergedData as Record<string, unknown>).goal || ""),
+              batch: String((mergedData as Record<string, unknown>).batch || ""),
+              age: String((mergedData as Record<string, unknown>).age || ""),
+              gender: String((mergedData as Record<string, unknown>).gender || ""),
+              strengthLevel: String((mergedData as Record<string, unknown>).strengthLevel || ""),
+              preferredSlot: String((mergedData as Record<string, unknown>).preferredSlot || ""),
+              notes: String((mergedData as Record<string, unknown>).notes || ""),
+              currentWeight: String((mergedData as Record<string, unknown>).currentWeight || ""),
+              targetWeight: String((mergedData as Record<string, unknown>).targetWeight || ""),
+              startDate: String((mergedData as Record<string, unknown>).startDate || ""),
+              endDate: String((mergedData as Record<string, unknown>).endDate || ""),
+            });
+          } catch (mailError) {
+            return {
+              ok: false,
+              skipped: false,
+              error: mailError instanceof Error ? mailError.message : "Email failed",
+            };
+          }
+        })(),
       },
-      { status: 502 }
+      { status: 200 }
     );
   } catch (error) {
     return NextResponse.json(

@@ -1,5 +1,5 @@
 import nodemailer from "nodemailer";
-import { getAppsScriptUrls } from "@/lib/appsScript";
+import { getCmsDataFromTurso } from "@/lib/turso";
 import {
   defaultEmailTemplates,
   normalizeCmsData,
@@ -40,75 +40,40 @@ type ResolvedTemplate = {
   adminText: string;
 };
 
-function getCmsUrls(): string[] {
-  return getAppsScriptUrls();
-}
-
 function looksLikeHtml(text: string): boolean {
   const trimmed = text.trim().toLowerCase();
   return trimmed.startsWith("<!doctype html") || trimmed.startsWith("<html");
 }
 
-function unwrapCmsPayload(raw: unknown): unknown {
-  if (!raw || typeof raw !== "object") return raw;
-  const record = raw as Record<string, unknown>;
-  return record.data ?? raw;
-}
-
 export async function loadEmailConfigFromCms(): Promise<{ emailSettings: EmailSettings; emailTemplates: EmailTemplates }> {
-  const cmsUrls = getCmsUrls();
-
-  for (const url of cmsUrls) {
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
-
-      const text = await response.text();
-      if (!response.ok || looksLikeHtml(text)) continue;
-
-      const raw = JSON.parse(text);
-      const normalized = normalizeCmsData(unwrapCmsPayload(raw));
-      return {
-        emailSettings: normalized.emailSettings,
-        emailTemplates: normalized.emailTemplates,
-      };
-    } catch {
-      continue;
-    }
-  }
-
-  const fallback = normalizeCmsData(null);
+  const payload = await getCmsDataFromTurso();
+  const normalized = normalizeCmsData(payload);
   return {
-    emailSettings: fallback.emailSettings,
-    emailTemplates: fallback.emailTemplates,
+    emailSettings: normalized.emailSettings,
+    emailTemplates: normalized.emailTemplates,
   };
 }
 
 export async function loadCmsConfigFromRemote(): Promise<CmsData> {
-  const cmsUrls = getCmsUrls();
+  const payload = await getCmsDataFromTurso();
+  return normalizeCmsData(payload);
+}
 
-  for (const url of cmsUrls) {
-    try {
-      const response = await fetch(url, {
-        method: "GET",
-        cache: "no-store",
-        headers: { Accept: "application/json" },
-      });
-
-      const text = await response.text();
-      if (!response.ok || looksLikeHtml(text)) continue;
-
-      const raw = JSON.parse(text);
-      return normalizeCmsData(unwrapCmsPayload(raw));
-    } catch {
-      continue;
-    }
-  }
-
-  return normalizeCmsData(null);
+export async function sendOtpEmail(to: string, otp: string, purpose = "Admin Login"): Promise<{ ok: boolean; message: string }> {
+  const { emailSettings } = await loadEmailConfigFromCms();
+  const transporter = await createTransporter(emailSettings);
+  const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
+  const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
+  await transporter.sendMail({
+    from: `${fromDisplay} <${fromEmail}>`,
+    replyTo: fromEmail,
+    to,
+    subject: `Your ${purpose} OTP - Wani's Club Level Up`,
+    text: `Your one-time password is: ${otp}\nIt expires in 5 minutes. Do not share this code with anyone.`,
+    html: `<div style="font-family:Arial,sans-serif;background:#0a0a0a;padding:24px"><div style="max-width:520px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden"><div style="padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700">Wani's Club Level Up</div><div style="padding:20px;color:#e4e4e7"><p style="margin:0 0 8px 0">Your one-time password for ${purpose}:</p><p style="margin:0 0 12px 0;font-size:28px;font-weight:800;letter-spacing:6px;color:#ff9f43">${otp}</p><p style="margin:0;color:#a1a1aa;font-size:12px">It expires in 5 minutes. Do not share this code with anyone.</p></div></div></div>`,
+    headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
+  });
+  return { ok: true, message: "OTP email sent." };
 }
 
 export function applyTemplate(template: string, context: Record<string, string>): string {
