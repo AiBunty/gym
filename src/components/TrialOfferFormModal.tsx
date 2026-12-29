@@ -8,9 +8,10 @@ interface TrialFormProps {
   onClose: () => void;
   batchOptions: string[];
   whatsappNumber?: string;
+  includeShake?: boolean;
 }
 
-export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, whatsappNumber }: TrialFormProps) {
+export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, whatsappNumber, includeShake = true }: TrialFormProps) {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -21,6 +22,7 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedOfferStatus, setSubmittedOfferStatus] = useState<"eligible" | "already_redeemed">("eligible");
+  const [waLink, setWaLink] = useState("");
 
   useEffect(() => {
     if (batchOptions.length === 0) return;
@@ -83,14 +85,17 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
       result?.offerStatus === "already_redeemed" ? "already_redeemed" : "eligible";
 
     const phone = (whatsappNumber || "919158243377").replace(/\D/g, "");
-    const offerLine =
-      resolvedOfferStatus === "already_redeemed"
+    const offerLine = !includeShake
+      ? "I want to claim my *FREE 2-DAY TRIAL*."
+      : resolvedOfferStatus === "already_redeemed"
         ? "I want to book my *FREE 2-DAY TRIAL* again. Complimentary shake offer is *ALREADY REDEEMED*."
         : "I want to claim my *FREE 2-DAY TRIAL + 1 COMPLIMENTARY SHAKE*.";
     const msg = encodeURIComponent(
       `Hi Coach Sayali! 🔥\n\n${offerLine} at Wani's Club Level Up.\n\n*Name:* ${formData.name}\n*Mobile:* ${formData.phone}\n*Email:* ${formData.email}\n*Fitness Goal:* ${formData.goal || "Not specified"}\n*Preferred Batch:* ${formData.batch}\n\nSee you at the gym!`
     );
-    window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
+    const link = `https://wa.me/${phone}?text=${msg}`;
+    setWaLink(link);
+    window.open(link, "_blank");
     setSubmittedOfferStatus(resolvedOfferStatus);
     setIsSubmitting(false);
     setSubmitted(true);
@@ -103,7 +108,7 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
         <div className="flex items-center justify-between border-b border-zinc-700 p-6">
           <div>
             <h2 className="font-display text-xl uppercase tracking-wide text-brand-orange">
-              2-Day Free Trial + Complimentary Shake
+              {includeShake ? "2-Day Free Trial + Complimentary Shake" : "2-Day Free Trial"}
             </h2>
             <p className="text-xs text-zinc-400 mt-1">Same trial form, same process. No extra steps.</p>
           </div>
@@ -129,9 +134,11 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
             <div className="py-4 text-center">
               <p className="text-4xl">🎉</p>
               <p className="mt-3 text-lg font-semibold text-white">
-                {submittedOfferStatus === "already_redeemed"
-                  ? "Thank you! Your 2-day trial is confirmed. Complimentary shake offer is already redeemed."
-                  : "Thank you! Your free trial + complimentary shake booking is confirmed."}
+                {!includeShake
+                  ? "Thank you! Your free 2-day trial booking is confirmed."
+                  : submittedOfferStatus === "already_redeemed"
+                    ? "Thank you! Your 2-day trial is confirmed. Complimentary shake offer is already redeemed."
+                    : "Thank you! Your free trial + complimentary shake booking is confirmed."}
               </p>
               <p className="mt-2 text-sm text-zinc-300">Please bring these items for your workout:</p>
               <ul className="mx-auto mt-3 max-w-sm space-y-2 rounded-xl border border-zinc-700 bg-zinc-950/70 px-4 py-3 text-left text-sm text-zinc-200">
@@ -140,11 +147,21 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
                 <li>• Napkin or small towel</li>
                 <li>• Water bottle</li>
               </ul>
-              <p className="mt-3 text-sm text-zinc-300">WhatsApp is opening with your trial details. See you at the club.</p>
+              <p className="mt-3 text-sm text-zinc-300">Send your trial details on WhatsApp to confirm your slot.</p>
+              {waLink ? (
+                <a
+                  href={waLink}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 font-bold text-black transition hover:brightness-110"
+                >
+                  Send on WhatsApp
+                </a>
+              ) : null}
               <button
                 type="button"
                 onClick={() => setSubmitted(false)}
-                className="mt-5 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-300 hover:bg-zinc-700"
+                className="mt-3 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-300 hover:bg-zinc-700"
               >
                 Submit again
               </button>
@@ -238,7 +255,7 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
                 className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-brand-orange py-4 font-bold uppercase tracking-wide text-black shadow-[0_0_18px_rgba(255,125,0,0.4)] transition hover:brightness-110 disabled:opacity-70"
               >
                 {isSubmitting ? <Loader2 size={18} className="animate-spin" /> : null}
-                {isSubmitting ? "Opening WhatsApp..." : "Claim Free Trial + Shake"}
+                {isSubmitting ? "Opening WhatsApp..." : includeShake ? "Claim Free Trial + Shake" : "Claim Free Trial"}
               </button>
             </>
           )}

@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import FaqChatSection from "./FaqChat";
 import TrialOfferFormModal from "@/components/TrialOfferFormModal";
 import PlanPurchase from "@/components/PlanPurchase";
+import BackToTop from "@/components/BackToTop";
 import {
   defaultBatchTimings,
   defaultFeaturedEvent,
@@ -559,7 +560,9 @@ export default function Home() {
             Limited-Time Walk-In Access
           </p>
           <p className="mt-3 font-display text-xl tracking-wide text-white sm:text-2xl">
-            {"\u{1F381}"} GUEST PASS: 2-DAY FREE TRIAL + 1 COMPLIMENTARY SHAKE. No booking needed - just walk in during batch timings!
+            {trialPromo.includeShake
+              ? "\u{1F381} GUEST PASS: 2-DAY FREE TRIAL + 1 COMPLIMENTARY SHAKE. No booking needed - just walk in during batch timings!"
+              : "\u{1F381} GUEST PASS: 2-DAY FREE TRIAL. No booking needed - just walk in during batch timings!"}
           </p>
           <button
             type="button"
@@ -963,7 +966,7 @@ export default function Home() {
         <FaqChatSection plans={plans} batchTimings={batchTimings} personalTraining={personalTraining} />
 
         {/* ── Trial Form ── */}
-        <TrialForm batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]} whatsappNumber={whatsappNumber} />
+        <TrialForm batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]} whatsappNumber={whatsappNumber} includeShake={trialPromo.includeShake} />
 
         {/* ── Reviews ── */}
         <Reviews />
@@ -1052,7 +1055,9 @@ export default function Home() {
         onClose={() => setShowTrialForm(false)}
         batchOptions={[...visibleMorningTimings, ...visibleEveningTimings]}
         whatsappNumber={whatsappNumber}
+        includeShake={trialPromo.includeShake}
       />
+      <BackToTop />
     </div>
   );
 }
@@ -2099,9 +2104,10 @@ function PlanEnquiryModal({ selectedPlan, onClose }: PlanEnquiryModalProps) {
 type TrialFormProps = {
   batchOptions: string[];
   whatsappNumber?: string;
+  includeShake?: boolean;
 };
 
-function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
+function TrialForm({ batchOptions, whatsappNumber, includeShake = true }: TrialFormProps) {
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -2112,6 +2118,7 @@ function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedOfferStatus, setSubmittedOfferStatus] = useState<"eligible" | "already_redeemed">("eligible");
+  const [waLink, setWaLink] = useState("");
 
   useEffect(() => {
     if (batchOptions.length === 0) return;
@@ -2145,14 +2152,17 @@ function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
 
     const phone = (whatsappNumber || "919158243377").replace(/\D/g, "");
     const resolvedOfferStatus = submitResult.offerStatus || "eligible";
-    const offerLine =
-      resolvedOfferStatus === "already_redeemed"
+    const offerLine = !includeShake
+      ? "I want to claim my *FREE 2-DAY TRIAL*."
+      : resolvedOfferStatus === "already_redeemed"
         ? "I want to book my *FREE 2-DAY TRIAL* again. Complimentary shake offer is *ALREADY REDEEMED*."
         : "I want to claim my *FREE 2-DAY TRIAL + 1 COMPLIMENTARY SHAKE*.";
     const msg = encodeURIComponent(
       `Hi Coach Sayali! 🔥\n\n${offerLine} at Wani's Club Level Up.\n\n*Name:* ${formData.name}\n*Mobile:* ${formData.phone}\n*Email:* ${formData.email}\n*Fitness Goal:* ${formData.goal || "Not specified"}\n*Preferred Batch:* ${formData.batch}\n\nSee you at the gym!`
     );
-    window.open(`https://wa.me/${phone}?text=${msg}`, "_blank");
+    const link = `https://wa.me/${phone}?text=${msg}`;
+    setWaLink(link);
+    window.open(link, "_blank");
     setSubmittedOfferStatus(resolvedOfferStatus);
     setIsSubmitting(false);
     setSubmitted(true);
@@ -2176,7 +2186,11 @@ function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
           Hear About The Offer Below
         </p>
         <p className="mt-1 text-center text-sm text-white">
-          Claim your Free 2-Day Pass and get <span className="font-semibold text-brand-orange">1 Complimentary Shake</span> on your trial visit.
+          {includeShake ? (
+            <>Claim your Free 2-Day Pass and get <span className="font-semibold text-brand-orange">1 Complimentary Shake</span> on your trial visit.</>
+          ) : (
+            <>Claim your Free 2-Day Pass on your trial visit.</>
+          )}
         </p>
       </div>
 
@@ -2184,9 +2198,11 @@ function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
         <div className="py-8 text-center">
           <p className="text-4xl">🎉</p>
           <p className="mt-3 text-lg font-semibold text-white">
-            {submittedOfferStatus === "already_redeemed"
-              ? "Thank you! Your 2-day trial is confirmed. Complimentary shake offer is already redeemed."
-              : "Thank you! Your free trial + complimentary shake booking is confirmed."}
+            {!includeShake
+              ? "Thank you! Your free 2-day trial booking is confirmed."
+              : submittedOfferStatus === "already_redeemed"
+                ? "Thank you! Your 2-day trial is confirmed. Complimentary shake offer is already redeemed."
+                : "Thank you! Your free trial + complimentary shake booking is confirmed."}
           </p>
           <p className="mt-2 text-sm text-zinc-300">Please bring these items for your workout:</p>
           <ul className="mx-auto mt-3 max-w-sm space-y-2 rounded-xl border border-zinc-700 bg-zinc-950/70 px-4 py-3 text-left text-sm text-zinc-200">
@@ -2195,10 +2211,20 @@ function TrialForm({ batchOptions, whatsappNumber }: TrialFormProps) {
             <li>• Napkin or small towel</li>
             <li>• Water bottle</li>
           </ul>
-          <p className="mt-3 text-sm text-zinc-300">WhatsApp is opening with your trial details. See you at the club.</p>
+          <p className="mt-3 text-sm text-zinc-300">Send your trial details on WhatsApp to confirm your slot.</p>
+          {waLink ? (
+            <a
+              href={waLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#25D366] px-5 py-3 font-bold text-black transition hover:brightness-110"
+            >
+              <MessageCircle size={18} /> Send on WhatsApp
+            </a>
+          ) : null}
           <button
             onClick={() => setSubmitted(false)}
-            className="mt-5 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-300 hover:bg-zinc-700"
+            className="mt-3 rounded-xl bg-zinc-800 px-5 py-2 text-sm text-zinc-300 hover:bg-zinc-700"
           >
             Submit again
           </button>
