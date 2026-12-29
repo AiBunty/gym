@@ -41,47 +41,97 @@ function effectiveMonthly(p: Pkg) {
   return Number(p.final_price || 0) / months;
 }
 
+function filterPackages(all: Pkg[], types: string[]) {
+  return all
+    .filter((p) => types.includes(String(p.package_type)) && String(p.active) !== "false")
+    .sort((a, b) => Number(a.final_price) - Number(b.final_price));
+}
+
+const CACHE_KEY = "levelup_packages_v1";
+
+function readCache(): Pkg[] {
+  try {
+    const raw = window.localStorage.getItem(CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { packages?: Pkg[] };
+    return Array.isArray(parsed?.packages) ? parsed.packages : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCache(packages: Pkg[]) {
+  try {
+    window.localStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), packages }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export default function PlanPurchase({
   types,
   purchaseType,
   highlightId,
   ctaLabel = "Select Plan",
   variant = "light",
+  initialPackages,
 }: {
   types: string[];
   purchaseType: PurchaseType;
   highlightId?: string;
   ctaLabel?: string;
   variant?: "light" | "dark";
+  initialPackages?: Pkg[] | Record<string, unknown>[];
 }) {
-  const [packages, setPackages] = useState<Pkg[]>([]);
-  const [loading, setLoading] = useState(true);
+  const typesKey = types.join(",");
+  const seed = (initialPackages as Pkg[] | undefined);
+  const [packages, setPackages] = useState<Pkg[]>(() =>
+    seed && seed.length > 0 ? filterPackages(seed, types) : []
+  );
+  const [loading, setLoading] = useState(!(seed && seed.length > 0));
   const [selected, setSelected] = useState<Pkg | null>(null);
 
   useEffect(() => {
+    if (seed && seed.length > 0) {
+      setPackages(filterPackages(seed, types));
+      setLoading(false);
+      return;
+    }
+
     let active = true;
-    const applyFilter = (all: Pkg[]) =>
-      all
-        .filter((p) => types.includes(String(p.package_type)) && String(p.active) !== "false")
-        .sort((a, b) => Number(a.final_price) - Number(b.final_price));
+    const cached = readCache();
+    if (cached.length > 0) {
+      const filteredCached = filterPackages(cached, types);
+      if (filteredCached.length > 0) {
+        setPackages(filteredCached);
+        setLoading(false);
+      }
+    }
 
     fetch("/api/public/packages")
       .then((r) => r.json())
       .then((data) => {
         if (!active) return;
         const all: Pkg[] = Array.isArray(data.packages) ? data.packages : [];
-        const filtered = applyFilter(all);
-        setPackages(filtered.length > 0 ? filtered : applyFilter(defaultPackages as unknown as Pkg[]));
+        if (all.length > 0) {
+          writeCache(all);
+          const filtered = filterPackages(all, types);
+          setPackages(filtered.length > 0 ? filtered : filterPackages(defaultPackages as unknown as Pkg[], types));
+        } else {
+          setPackages(filterPackages(defaultPackages as unknown as Pkg[], types));
+        }
       })
       .catch(() => {
         if (!active) return;
-        setPackages(applyFilter(defaultPackages as unknown as Pkg[]));
+        setPackages(filterPackages(defaultPackages as unknown as Pkg[], types));
       })
       .finally(() => active && setLoading(false));
+
     return () => {
       active = false;
     };
-  }, [types.join(",")]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [typesKey]);
 
   if (loading) {
     return (

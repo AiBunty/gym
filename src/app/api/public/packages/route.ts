@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { callAppsScript } from "@/lib/appsScript";
+import { getPackagesServer } from "@/lib/packagesServer";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const result = await callAppsScript({ action: "getPackages" });
-  if (!result.ok) {
-    return NextResponse.json({ ok: false, message: "Unable to load packages." }, { status: 502 });
-  }
-  return NextResponse.json({ ok: true, packages: result.data.packages || [] });
+  const packages = await getPackagesServer();
+  return NextResponse.json(
+    { ok: true, packages },
+    { headers: { "Cache-Control": "public, s-maxage=300, stale-while-revalidate=600" } }
+  );
 }

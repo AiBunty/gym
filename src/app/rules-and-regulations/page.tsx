@@ -1,3 +1,5 @@
+import SiteHeader from "@/components/SiteHeader";
+import SiteFooter from "@/components/SiteFooter";
 import { callAppsScript } from "@/lib/appsScript";
 
 export const dynamic = "force-dynamic";
@@ -89,9 +91,9 @@ async function loadPolicy(type: string, fallback: string[]): Promise<string[]> {
 
 function RulesSection({ title, items }: { title: string; items: string[] }) {
   return (
-    <section className="rounded-3xl border border-zinc-200 bg-white p-6">
-      <h2 className="text-2xl font-extrabold text-black">{title}</h2>
-      <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-700">
+    <section className="rounded-3xl border border-zinc-800 bg-zinc-900/40 p-6">
+      <h2 className="font-display text-2xl uppercase tracking-wide text-white">{title}</h2>
+      <ol className="mt-4 list-decimal space-y-2 pl-5 text-sm leading-relaxed text-zinc-300">
         {items.map((r, i) => (
           <li key={i}>{r}</li>
         ))}
@@ -108,11 +110,13 @@ export default async function RulesPage() {
   ]);
 
   return (
-    <main className="min-h-screen bg-white text-black">
-      <section className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
-        <p className="text-sm font-bold uppercase tracking-[0.2em] text-[#FF6500]">Policies</p>
-        <h1 className="mt-2 text-4xl font-black tracking-tight sm:text-5xl">Rules &amp; Regulations</h1>
-        <p className="mt-4 max-w-2xl text-zinc-600">
+    <div className="min-h-screen bg-black text-white">
+      <SiteHeader />
+      <div className="pointer-events-none fixed inset-0 -z-10 bg-[radial-gradient(circle_at_20%_10%,rgba(255,125,0,0.22),transparent_35%),radial-gradient(circle_at_80%_18%,rgba(255,125,0,0.12),transparent_30%),radial-gradient(circle_at_50%_90%,rgba(148,163,184,0.1),transparent_40%)]" />
+      <main className="mx-auto max-w-5xl px-4 py-12 sm:px-6 lg:px-8">
+        <p className="text-sm font-bold uppercase tracking-[0.2em] text-brand-orange">Policies</p>
+        <h1 className="mt-2 font-display text-4xl uppercase tracking-wide sm:text-5xl">Rules &amp; Regulations</h1>
+        <p className="mt-4 max-w-2xl text-zinc-400">
           Please read and follow these rules to keep our studio safe, respectful and effective for everyone.
         </p>
 
@@ -122,10 +126,11 @@ export default async function RulesPage() {
           <RulesSection title="Gym Etiquette" items={gymEtiquette} />
         </div>
 
-        <p className="mt-12 text-center text-sm font-bold uppercase tracking-[0.15em] text-[#FF6500]">
+        <p className="mt-12 text-center font-display text-sm uppercase tracking-[0.15em] text-brand-orange">
           Respect the space. Respect the people. Respect your fitness journey.
         </p>
-      </section>
-    </main>
+      </main>
+      <SiteFooter />
+    </div>
   );
 }
