@@ -1,3 +1,5 @@
+import { tryTursoAction } from "@/lib/turso";
+
 const FALLBACK_APPS_SCRIPT_URL =
   "https://script.google.com/macros/s/AKfycbwiI4LM80w9ItJxI9B23orYhusiqfGWNMCRMnUR_KnujmkfS_xtHOFpID_w9vsMp0wL/exec";
 
@@ -24,6 +26,25 @@ export function looksLikeHtml(text: string): boolean {
 }
 
 export async function callAppsScript(
+  payload: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
+  // Route supported "hot path" actions to Turso (LibSQL) when configured.
+  const tursoResult = await tryTursoAction(payload);
+  if (tursoResult) {
+    // Keep the Google Sheet Packages copy in sync for purchase flows still on Apps Script.
+    if (payload && payload.action === "savePackage" && tursoResult.ok && (tursoResult.data as { ok?: boolean }).ok) {
+      try {
+        await callAppsScriptDirect(payload);
+      } catch {
+        // best-effort sync
+      }
+    }
+    return tursoResult;
+  }
+  return callAppsScriptDirect(payload);
+}
+
+export async function callAppsScriptDirect(
   payload: Record<string, unknown>
 ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
   const urls = getAppsScriptUrls();
