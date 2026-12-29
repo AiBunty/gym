@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { getAppsScriptUrls } from "@/lib/appsScript";
 import {
   defaultEmailTemplates,
   normalizeCmsData,
@@ -39,17 +40,7 @@ type ResolvedTemplate = {
 };
 
 function getCmsUrls(): string[] {
-  const directUrls = [
-    process.env.APPS_SCRIPT_CMS_URL,
-    process.env.APPS_SCRIPT_CMS_WRITE_URL,
-  ].filter(Boolean) as string[];
-
-  const deploymentId = process.env.NEXT_PUBLIC_APPSCRIPT_DEPLOYMENT_ID;
-  const deploymentUrl = deploymentId
-    ? `https://script.google.com/macros/s/${deploymentId}/exec`
-    : null;
-
-  return Array.from(new Set([...directUrls, ...(deploymentUrl ? [deploymentUrl] : [])]));
+  return getAppsScriptUrls();
 }
 
 function looksLikeHtml(text: string): boolean {
