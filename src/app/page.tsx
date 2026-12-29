@@ -8,6 +8,7 @@ import TrialOfferFormModal from "@/components/TrialOfferFormModal";
 import PlanPurchase from "@/components/PlanPurchase";
 import BackToTop from "@/components/BackToTop";
 import LeadCapturePopup from "@/components/LeadCapturePopup";
+import CheckSpamNote from "@/components/CheckSpamNote";
 import {
   defaultBatchTimings,
   defaultFeaturedEvent,
@@ -1429,9 +1430,12 @@ function ProgramRegistrationModal({ open, initialProgram, eventData, onClose }: 
         </div>
 
         {submitDone ? (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
-            <CheckCircle2 size={16} className="shrink-0" /> Thank you! Registration received. WhatsApp is opening with your details.
-          </div>
+          <>
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+              <CheckCircle2 size={16} className="shrink-0" /> Thank you! Registration received. WhatsApp is opening with your details.
+            </div>
+            <div className="mb-3"><CheckSpamNote /></div>
+          </>
         ) : isSubmitting ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-brand-orange/30 bg-brand-orange/10 px-3 py-2 text-sm text-brand-orange">
             <Loader2 size={16} className="animate-spin" /> Sending your program request...
@@ -1627,9 +1631,12 @@ function LapRegistrationModal({ open, initialProgram, selectedPlan, onClose }: L
         </div>
 
         {submitDone ? (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
-            <CheckCircle2 size={16} className="shrink-0" /> Thank you! Registration received. WhatsApp is opening with your details.
-          </div>
+          <>
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+              <CheckCircle2 size={16} className="shrink-0" /> Thank you! Registration received. WhatsApp is opening with your details.
+            </div>
+            <div className="mb-3"><CheckSpamNote /></div>
+          </>
         ) : isSubmitting ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-brand-orange/30 bg-brand-orange/10 px-3 py-2 text-sm text-brand-orange">
             <Loader2 size={16} className="animate-spin" /> Registering you for this LAP session...
@@ -1829,9 +1836,12 @@ function PersonalTrainingModal({ open, personalTraining, onClose }: PersonalTrai
         </div>
 
         {submitDone ? (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
-            <CheckCircle2 size={16} className="shrink-0" /> Thank you! Submission received. WhatsApp is opening with your details.
-          </div>
+          <>
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+              <CheckCircle2 size={16} className="shrink-0" /> Thank you! Submission received. WhatsApp is opening with your details.
+            </div>
+            <div className="mb-3"><CheckSpamNote /></div>
+          </>
         ) : isSubmitting ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-brand-orange/30 bg-brand-orange/10 px-3 py-2 text-sm text-brand-orange">
             <Loader2 size={16} className="animate-spin" /> Saving your PT enquiry...
@@ -2021,9 +2031,12 @@ function PlanEnquiryModal({ selectedPlan, onClose }: PlanEnquiryModalProps) {
         </div>
 
         {submitDone ? (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
-            <CheckCircle2 size={16} className="shrink-0" /> Thank you! Submission received. WhatsApp is opening with your details.
-          </div>
+          <>
+            <div className="mb-3 flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-300">
+              <CheckCircle2 size={16} className="shrink-0" /> Thank you! Submission received. WhatsApp is opening with your details.
+            </div>
+            <div className="mb-3"><CheckSpamNote /></div>
+          </>
         ) : isSubmitting ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-brand-orange/30 bg-brand-orange/10 px-3 py-2 text-sm text-brand-orange">
             <Loader2 size={16} className="animate-spin" /> Creating your plan enquiry...
@@ -2236,6 +2249,7 @@ function TrialForm({ batchOptions, whatsappNumber, includeShake = true }: TrialF
             <li>• Water bottle</li>
           </ul>
           <p className="mt-3 text-sm text-zinc-300">Send your trial details on WhatsApp to confirm your slot.</p>
+          <CheckSpamNote />
           {waLink ? (
             <a
               href={waLink}

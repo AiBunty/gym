@@ -230,6 +230,9 @@ function doPost(e) {
     if (action === "listLeadNotes") {
       return jsonResponse_(listLeadNotes_(body.leadId));
     }
+    if (action === "unsubscribeEmail") {
+      return jsonResponse_(unsubscribeEmail_(body.email, body.source));
+    }
 
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
@@ -2949,6 +2952,22 @@ var CRM_NOTES_SHEET_NAME = "CRM_Notes";
 function ensureCrmSheets_() {
   getOrCreateSheet_(CRM_LEADS_SHEET_NAME, ["lead_id", "full_name", "mobile", "email", "goal", "message", "source", "stage", "assigned_to", "created_at", "updated_at"]);
   getOrCreateSheet_(CRM_NOTES_SHEET_NAME, ["note_id", "lead_id", "note_type", "content", "follow_up_date", "created_by", "created_at"]);
+  getOrCreateSheet_("Email_Unsubscribes", ["email", "source", "unsubscribed_at"]);
+}
+
+function unsubscribeEmail_(email, source) {
+  const norm = normalizeEmail_(email);
+  if (!norm) return { ok: false, message: "Email is required." };
+  const sheet = getOrCreateSheet_("Email_Unsubscribes", ["email", "source", "unsubscribed_at"]);
+  const t = getTable_("Email_Unsubscribes");
+  const i = findRowByField_(t, "email", norm);
+  if (i === -1) {
+    sheet.appendRow([norm, String(source || "link"), istNow_()]);
+  } else {
+    sheet.getRange(i + 2, colIndex_(t.headers, "source") + 1).setValue(String(source || "link"));
+    sheet.getRange(i + 2, colIndex_(t.headers, "unsubscribed_at") + 1).setValue(istNow_());
+  }
+  return { ok: true, message: "Unsubscribed." };
 }
 
 function createLead_(payload) {

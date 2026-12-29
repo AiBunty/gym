@@ -172,10 +172,36 @@ function buildProfessionalSignatureText(): string {
   return `\n\n---\n${COACH_NAME}\n${CLUB_NAME}\nWebsite: ${WEBSITE_URL}\nLocation: ${LOCATION_URL}\nPhone: ${CONTACT_PHONE_DISPLAY}\nWhatsApp: ${WHATSAPP_URL}\nCall: ${CALL_URL}`;
 }
 
-function withEmailFooter({ html, text, formType }: { html: string; text: string; formType: string }) {
+function buildUnsubscribeHtml(recipientEmail: string, mailtoEmail: string): string {
+  const url = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipientEmail)}`;
+  const mailto = `mailto:${mailtoEmail}?subject=${encodeURIComponent("Unsubscribe")}&body=${encodeURIComponent("Please unsubscribe me from these emails.")}`;
+  return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid #27272a;color:#71717a;font-size:11px;line-height:1.6;font-family:Arial,sans-serif">
+    <p style="margin:0">You are receiving this email because you contacted or enquired with ${CLUB_NAME}.</p>
+    <p style="margin:4px 0 0 0">Don't want these emails? <a href="${url}" style="color:#a1a1aa;text-decoration:underline">Unsubscribe here</a> or reply with "UNSUBSCRIBE". <a href="${mailto}" style="color:#71717a;text-decoration:underline">Email us</a>.</p>
+  </div>`;
+}
+
+function buildUnsubscribeText(recipientEmail: string, mailtoEmail: string): string {
+  const url = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipientEmail)}`;
+  return `\n\nYou are receiving this email because you contacted or enquired with ${CLUB_NAME}.\nDon't want these emails? Unsubscribe: ${url} or reply with "UNSUBSCRIBE".\nContact: ${mailtoEmail}`;
+}
+
+function withEmailFooter({
+  html,
+  text,
+  formType,
+  recipientEmail,
+  mailtoEmail,
+}: {
+  html: string;
+  text: string;
+  formType: string;
+  recipientEmail: string;
+  mailtoEmail: string;
+}) {
   return {
-    html: `${html}${buildTrialOfferHtml(formType)}${buildProfessionalSignatureHtml()}`,
-    text: `${text}${buildTrialOfferText(formType)}${buildProfessionalSignatureText()}`,
+    html: `${html}${buildTrialOfferHtml(formType)}${buildProfessionalSignatureHtml()}${buildUnsubscribeHtml(recipientEmail, mailtoEmail)}`,
+    text: `${text}${buildTrialOfferText(formType)}${buildProfessionalSignatureText()}${buildUnsubscribeText(recipientEmail, mailtoEmail)}`,
   };
 }
 
@@ -363,6 +389,17 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
   const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
   const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
   const from = `${fromDisplay} <${fromEmail}>`;
+  const unsubMailto = `mailto:${fromEmail}?subject=${encodeURIComponent("Unsubscribe")}`;
+
+  const buildHeaders = (recipient: string) => {
+    const unsubUrl = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipient)}`;
+    return {
+      "List-Unsubscribe": `<${unsubMailto}>, <${unsubUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+      "Auto-Submitted": "auto-generated",
+      "X-Auto-Response-Suppress": "All",
+    };
+  };
 
   const sent: string[] = [];
 
@@ -376,14 +413,18 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
       html: userHtml,
       text: userText,
       formType: context.formType,
+      recipientEmail: context.email,
+      mailtoEmail: fromEmail,
     });
 
     await transporter.sendMail({
       from,
+      replyTo: fromEmail,
       to: context.email,
       subject: applyTemplate(userSubjectTemplate, templateContext),
       html: userContent.html,
       text: userContent.text,
+      headers: buildHeaders(context.email),
     });
     sent.push(context.email);
   }
@@ -398,18 +439,23 @@ export async function sendSubmissionEmails(context: SubmissionEmailContext) {
     const adminTextTemplate = useCmsTemplates ? emailTemplates.adminText : formTemplates.adminText;
     const adminHtml = applyTemplate(adminHtmlTemplate, templateContext);
     const adminText = applyTemplate(adminTextTemplate, templateContext);
+    const adminRecipient = adminRecipients[0];
     const adminContent = withEmailFooter({
       html: adminHtml,
       text: adminText,
       formType: context.formType,
+      recipientEmail: adminRecipient,
+      mailtoEmail: fromEmail,
     });
 
     await transporter.sendMail({
       from,
+      replyTo: fromEmail,
       to: adminRecipients.join(","),
       subject: applyTemplate(adminSubjectTemplate, templateContext),
       html: adminContent.html,
       text: adminContent.text,
+      headers: buildHeaders(adminRecipient),
     });
     sent.push(...adminRecipients);
   }

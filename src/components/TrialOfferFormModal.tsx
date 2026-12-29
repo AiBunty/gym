@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Loader2, X } from "lucide-react";
+import CheckSpamNote from "@/components/CheckSpamNote";
 
 interface TrialFormProps {
   isOpen: boolean;
@@ -148,6 +149,7 @@ export default function TrialOfferFormModal({ isOpen, onClose, batchOptions, wha
                 <li>• Water bottle</li>
               </ul>
               <p className="mt-3 text-sm text-zinc-300">Send your trial details on WhatsApp to confirm your slot.</p>
+              <CheckSpamNote />
               {waLink ? (
                 <a
                   href={waLink}

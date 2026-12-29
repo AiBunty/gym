@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Loader2, X } from "lucide-react";
+import CheckSpamNote from "@/components/CheckSpamNote";
 
 const SEEN_KEY = "leadCapturePopupSeenAt";
 const COOLDOWN_MS = 12 * 60 * 60 * 1000;
@@ -108,6 +109,7 @@ export default function LeadCapturePopup() {
             <p className="text-4xl">✅</p>
             <p className="mt-3 text-lg font-semibold text-white">Thank you! We&apos;ll contact you shortly.</p>
             <p className="mt-2 text-sm text-zinc-400">You can also send your enquiry details to us on WhatsApp.</p>
+            <CheckSpamNote />
             {waLink ? (
               <a
                 href={waLink}

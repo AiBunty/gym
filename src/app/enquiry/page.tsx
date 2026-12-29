@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Loader2, Send } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
+import CheckSpamNote from "@/components/CheckSpamNote";
 
 export default function EnquiryPage() {
   const [fullName, setFullName] = useState("");
@@ -73,6 +74,7 @@ export default function EnquiryPage() {
               <p className="text-4xl">✅</p>
               <p className="mt-3 text-lg font-semibold text-white">Thank you! Your enquiry has been received.</p>
               <p className="mt-2 text-sm text-zinc-400">Our team will contact you shortly. You can also send your details on WhatsApp.</p>
+              <CheckSpamNote />
               {waLink ? (
                 <a
                   href={waLink}
