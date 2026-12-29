@@ -10,9 +10,12 @@
     "appscript:login": "cd apps-script && npx clasp login",
     "appscript:whoami": "cd apps-script && npx clasp show-authorized-user",
     "appscript:push": "cd apps-script && npx clasp push",
-    "appscript:deploy": "cd apps-script && powershell -ExecutionPolicy Bypass -File ./deploy.ps1"
+    "appscript:deploy": "cd apps-script && powershell -ExecutionPolicy Bypass -File ./deploy.ps1",
+    "db:dry-run": "node scripts/migrate-to-turso.mjs --dry-run",
+    "db:dump-to-turso": "node scripts/migrate-to-turso.mjs --force"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
     "framer-motion": "^12.38.0",
     "lucide-react": "^0.577.0",
     "next": "14.2.5",

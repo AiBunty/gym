@@ -260,6 +260,9 @@ function doPost(e) {
     if (action === "getMembershipSummary") {
       return jsonResponse_(getMembershipSummary_());
     }
+    if (action === "exportAllData") {
+      return jsonResponse_(exportAllData_(body.secret || params.secret));
+    }
 
     if (action === "setAdminCredentials") {
       setAdminCredentials_(username, password);
@@ -3428,4 +3431,57 @@ function getMembershipSummary_() {
     else activeMembers++;
   }
   return { ok: true, activeSubscriptions: activeSubs, expiringSoon: expiringSoon, expiredSubscriptions: expired, totalCollected: collected, outstanding: outstanding, activeMembers: activeMembers, onBreak: onBreak, discontinued: discontinued };
+}
+
+// ==================== FULL DATA EXPORT (FOR MIGRATION) ====================
+function exportAllData_(secret) {
+  const props = PropertiesService.getScriptProperties();
+  const expected = props.getProperty("EXPORT_SECRET");
+  if (!expected) return { ok: false, message: "EXPORT_SECRET script property is not set." };
+  if (String(secret || "") !== String(expected)) return { ok: false, message: "Unauthorized." };
+
+  const ss = getSpreadsheet_();
+  const skip = {
+    "Admin Credentials": true,
+    "Admin Users": true,
+    "Admin OTPs": true,
+    "Auth_OTP": true,
+    "User_Sessions": true,
+    "Idempotency_Keys": true,
+  };
+  const out = {};
+  const sheets = ss.getSheets();
+  for (let i = 0; i < sheets.length; i++) {
+    const sheet = sheets[i];
+    const name = sheet.getName();
+    if (skip[name]) continue;
+    const lastRow = sheet.getLastRow();
+    const lastCol = sheet.getLastColumn();
+    if (lastRow < 1 || lastCol < 1) {
+      out[name] = { headers: [], rows: [] };
+      continue;
+    }
+    const values = sheet.getRange(1, 1, lastRow, lastCol).getValues();
+    const headers = values[0].map(function (h, idx) { return String(h || "").trim() || ("col_" + idx); });
+    const rows = [];
+    for (let r = 1; r < values.length; r++) {
+      const obj = {};
+      const rowKey = headers[0] ? String(values[r][0] || "") : "";
+      for (let c = 0; c < headers.length; c++) {
+        let v = values[r][c];
+        if (v instanceof Date) v = Utilities.formatDate(v, "Asia/Kolkata", "yyyy-MM-dd HH:mm:ss");
+        if (name === "CMS" && rowKey === "emailSettings" && headers[c] === "value") {
+          try {
+            const parsed = JSON.parse(String(v || "{}"));
+            if (parsed && typeof parsed === "object" && parsed.password) parsed.password = "***REDACTED***";
+            v = JSON.stringify(parsed);
+          } catch (err) { /* leave as-is */ }
+        }
+        obj[headers[c]] = v === null || v === undefined ? "" : v;
+      }
+      rows.push(obj);
+    }
+    out[name] = { headers: headers, rows: rows };
+  }
+  return { ok: true, exportedAt: new Date().toISOString(), sheets: out };
 }
