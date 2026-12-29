@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callAppsScript } from "@/lib/appsScript";
 import { sendSubmissionEmails } from "@/lib/email";
+import { sendWhatsAppConfirmation } from "@/lib/notify";
 
 export const dynamic = "force-dynamic";
 
@@ -38,24 +39,33 @@ export async function POST(request: NextRequest) {
     }
 
     // Notify configured admin emails (non-blocking failure).
-    try {
-      await sendSubmissionEmails({
-        formType: "lead",
-        submittedAt: new Date().toISOString(),
-        name: fullName,
-        email,
-        phone: mobile,
-        program: "Website Enquiry",
-        planName: "Not specified",
-        planPrice: "Not specified",
-        goal,
-        notes: message,
-      });
-    } catch (mailError) {
-      console.error("Lead email error:", mailError);
+    const isDuplicate = Boolean((result.data as { duplicate?: boolean }).duplicate);
+    let whatsapp = { ok: false, message: "skipped (duplicate lead)" };
+    if (!isDuplicate) {
+      try {
+        await sendSubmissionEmails({
+          formType: "lead",
+          submittedAt: new Date().toISOString(),
+          name: fullName,
+          email,
+          phone: mobile,
+          program: "Website Enquiry",
+          planName: "Not specified",
+          planPrice: "Not specified",
+          goal,
+          notes: message,
+        });
+      } catch (mailError) {
+        console.error("Lead email error:", mailError);
+      }
+      try {
+        whatsapp = await sendWhatsAppConfirmation({ formType: "lead", name: fullName, phone: mobile });
+      } catch (waError) {
+        console.error("Lead WhatsApp error:", waError);
+      }
     }
 
-    return NextResponse.json({ ok: true, leadId: result.data.leadId, message: "Thank you! Our team will contact you shortly." });
+    return NextResponse.json({ ok: true, leadId: result.data.leadId, message: "Thank you! Our team will contact you shortly.", whatsapp });
   } catch (error) {
     console.error("Lead creation error:", error);
     return NextResponse.json({ ok: false, message: "Server error" }, { status: 500 });

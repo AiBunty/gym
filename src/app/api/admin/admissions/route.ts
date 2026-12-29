@@ -3,6 +3,7 @@ import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
 import { sendSubmissionEmails } from "@/lib/email";
 import { buildSimplePdfBuffer } from "@/lib/simplePdf";
+import { buildWhatsAppConfirmationMessage, sendWhatsAppAdmissionPdf } from "@/lib/notify";
 import {
   memberDeclaration,
   assumptionOfRisk,
@@ -218,12 +219,34 @@ export async function POST(request: NextRequest) {
       console.error("Admission email error:", mailError);
     }
 
+    let whatsappSent = false;
+    try {
+      const waCaption = buildWhatsAppConfirmationMessage({
+        formType: "admission",
+        name: String(payload.fullName || ""),
+        phone: String(payload.mobile || ""),
+        planName: String(sub.planName || plan.planName || "Not selected"),
+        expiry: String(sub.expiryDate || ""),
+        reference: memberId,
+      });
+      const waRes = await sendWhatsAppAdmissionPdf(
+        String(payload.mobile || ""),
+        pdfBuffer,
+        `admission-${memberId || admissionId}.pdf`,
+        waCaption
+      );
+      whatsappSent = waRes.ok;
+    } catch (waError) {
+      console.error("Admission WhatsApp error:", waError);
+    }
+
     return NextResponse.json({
       ok: true,
       admissionId,
       memberId,
       subscription: data.subscription || null,
       emailSent,
+      whatsappSent,
     });
   } catch (error) {
     console.error("Admission error:", error);

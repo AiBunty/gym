@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
 import { sendSubmissionEmails } from "@/lib/email";
+import { sendWhatsAppConfirmation } from "@/lib/notify";
 
 const ALLOWED_ACTIONS = new Set([
   "listPackagesAdmin",
@@ -76,6 +77,15 @@ export async function POST(request: NextRequest) {
         });
       } catch (mailError) {
         console.error("Admin lead email error:", mailError);
+      }
+      try {
+        await sendWhatsAppConfirmation({
+          formType: "lead",
+          name: String(body.fullName ?? body.name ?? "").trim(),
+          phone: String(body.mobile ?? body.phone ?? "").trim(),
+        });
+      } catch (waError) {
+        console.error("Admin lead WhatsApp error:", waError);
       }
     }
 

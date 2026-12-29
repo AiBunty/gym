@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendSubmissionEmails } from "@/lib/email";
 import { callAppsScript } from "@/lib/appsScript";
+import { sendWhatsAppConfirmation } from "@/lib/notify";
 
 interface TrialFormData {
   name: string;
@@ -52,7 +53,14 @@ export async function POST(request: NextRequest) {
       emailResult = { ok: false, skipped: false, error: mailError instanceof Error ? mailError.message : "Email failed" };
     }
 
-    return NextResponse.json({ ok: true, message: "Trial registration submitted successfully", email: emailResult });
+    let whatsapp = { ok: false, message: "skipped" };
+    try {
+      whatsapp = await sendWhatsAppConfirmation({ formType: "trial", name: name.trim(), phone: phone.trim() });
+    } catch (waError) {
+      console.error("Trial WhatsApp error:", waError);
+    }
+
+    return NextResponse.json({ ok: true, message: "Trial registration submitted successfully", email: emailResult, whatsapp });
   } catch (error) {
     console.error("Trial submission error:", error);
     return NextResponse.json({ ok: false, message: "Server error" }, { status: 500 });

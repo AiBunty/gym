@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadCmsConfigFromRemote, sendSubmissionEmails } from "@/lib/email";
 import { callAppsScript } from "@/lib/appsScript";
+import { sendWhatsAppConfirmation } from "@/lib/notify";
 
 type TrialOfferStatus = "eligible" | "already_redeemed";
 
@@ -131,11 +132,27 @@ export async function POST(request: Request) {
       markTrialOfferRedeemed(phone, email);
     }
 
+    let whatsapp = { ok: false, message: "skipped" };
+    try {
+      whatsapp = await sendWhatsAppConfirmation({
+        formType: String(payload.formType || ""),
+        name,
+        phone,
+        planName: String((mergedData as Record<string, unknown>).planName || ""),
+        planPrice: String((mergedData as Record<string, unknown>).planPrice || ""),
+        batch: String((mergedData as Record<string, unknown>).batch || ""),
+        note: String((mergedData as Record<string, unknown>).preferredSlot || ""),
+      });
+    } catch (waError) {
+      console.error("Submission WhatsApp error:", waError);
+    }
+
     return NextResponse.json(
       {
         ok: true,
         message: "Submission saved.",
         offerStatus: isTrialSubmission ? trialOfferStatus : undefined,
+        whatsapp,
         email: await (async () => {
           try {
             return await sendSubmissionEmails({
