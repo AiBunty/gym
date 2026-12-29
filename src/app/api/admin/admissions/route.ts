@@ -3,11 +3,45 @@ import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
 import { sendSubmissionEmails } from "@/lib/email";
 import { buildSimplePdfBuffer } from "@/lib/simplePdf";
+import {
+  memberDeclaration,
+  assumptionOfRisk,
+  emergencyConsent,
+  healthDeclaration,
+  feeRules,
+  workoutRules,
+  nutritionRules,
+  etiquetteRules,
+  nutritionDisclaimer,
+  mediaConsent,
+  governingLaw,
+  acknowledgement,
+} from "@/lib/admissionTerms";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
+
+async function loadPublishedRules(policyType: string, fallback: string[]): Promise<string[]> {
+  try {
+    const res = await callAppsScript({ action: "getPublishedPolicy", policyType });
+    const data = res.data as { ok?: boolean; policy?: { content_json?: string } };
+    if (data?.ok && data.policy?.content_json) {
+      const raw = data.policy.content_json;
+      try {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) return parsed.map(String);
+        if (typeof parsed === "string") return parsed.split("\n").map((s) => s.trim()).filter(Boolean);
+      } catch {
+        return raw.split("\n").map((s) => s.trim()).filter(Boolean);
+      }
+    }
+  } catch {
+    // fall through to fallback
+  }
+  return fallback;
+}
 
 export async function POST(request: NextRequest) {
   try {
@@ -66,8 +100,18 @@ export async function POST(request: NextRequest) {
     const sub = (data.subscription ?? {}) as Record<string, unknown>;
     const admissionId = String(data.admissionId || "");
     const memberId = String(data.memberId || "");
+    const accepted = payload.liabilityAccepted === true || String(payload.liabilityAccepted) === "true";
+    const acceptedAt = payload.liabilityAcceptedAt
+      ? new Date(String(payload.liabilityAcceptedAt)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })
+      : new Date().toLocaleString("en-IN", { timeZone: "Asia/Kolkata" });
 
-    const pdfLines = [
+    const [workoutPublished, nutritionPublished, etiquettePublished] = await Promise.all([
+      loadPublishedRules("workout", workoutRules),
+      loadPublishedRules("nutrition", nutritionRules),
+      loadPublishedRules("etiquette", etiquetteRules),
+    ]);
+
+    const pdfLines: string[] = [
       `Admission ID: ${admissionId}`,
       `Member ID: ${memberId}`,
       `Generated: ${new Date().toISOString().slice(0, 10)}`,
@@ -98,16 +142,51 @@ export async function POST(request: NextRequest) {
       `Amount Paid: Rs ${plan.amountPaid ?? sub.amountPaid ?? "-"}`,
       `Payment Method: ${plan.paymentMethod || "-"}`,
       "",
-      "AGREED CONDITIONS / LIABILITY WAIVER",
-      `Accepted: ${payload.liabilityAccepted === true || String(payload.liabilityAccepted) === "true" ? "YES - I AGREE" : "NO"}`,
-      `Accepted At: ${payload.liabilityAcceptedAt ? new Date(String(payload.liabilityAcceptedAt)).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" }) : new Date().toISOString()}`,
-      "1. Participation in workouts and activities is completely voluntary.",
-      "2. Wani's Club Level Up is not liable for any injury, health issue or loss arising during training, unless caused by gross negligence.",
-      "3. The member agrees to follow trainer instructions and complete warm-up/cool-down routines.",
-      "4. The member agrees to disclose relevant health conditions, injuries and allergies.",
-      "5. The member agrees to follow the club rules, etiquette and batch timings.",
-      "6. Membership fees are period-based, non-transferable and non-refundable subject to applicable law.",
-      "7. Emergency contact details provided are correct and may be used in case of an emergency.",
+      "MEMBER DECLARATION",
+      ...memberDeclaration,
+      "",
+      "ASSUMPTION OF RISK & LIABILITY WAIVER",
+      ...assumptionOfRisk,
+      "",
+      "EMERGENCY CONTACT CONSENT",
+      ...emergencyConsent,
+      "",
+      "HEALTH DECLARATION",
+      ...healthDeclaration,
+      "",
+      "MEMBERSHIP FEES & PAYMENT RULES",
+      ...feeRules,
+      "",
+      "WORKOUT MEMBERSHIP RULES",
+      ...workoutPublished,
+      "",
+      "NUTRITION SUBSCRIPTION RULES",
+      ...nutritionPublished,
+      "",
+      "NUTRITION DISCLAIMER",
+      ...nutritionDisclaimer,
+      "",
+      "GYM ETIQUETTE",
+      ...etiquettePublished,
+      "",
+      "MEDIA CONSENT",
+      ...mediaConsent,
+      "",
+      "GOVERNING LAW & JURISDICTION",
+      ...governingLaw,
+      "",
+      "ACKNOWLEDGEMENT",
+      ...acknowledgement,
+      `Status: ${accepted ? "YES - I AGREE" : "NO"}`,
+      `Accepted At: ${acceptedAt}`,
+      "",
+      "SIGNATURES",
+      `Member Name: ${payload.fullName || ""}`,
+      "Member Signature: ______________________________    Date: ____________",
+      "Guardian Signature (if member is a minor): ______________________________",
+      "Club Staff / Authorised Signatory: ______________________________    Date: ____________",
+      "",
+      "This document is a record of the member's admission and agreement to the club rules, fee rules and liability terms. It is recommended that the club obtains independent legal review of this template.",
     ];
 
     const pdfBuffer = buildSimplePdfBuffer("Wani's Club Level Up - Member Admission Form", pdfLines);

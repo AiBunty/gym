@@ -557,6 +557,10 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
             <li>The member agrees to follow the club rules, etiquette and batch timings.</li>
             <li>Membership fees are period-based, non-transferable and non-refundable subject to applicable law.</li>
           </ul>
+          <p className="mt-2 text-[11px] text-zinc-400">
+            The full club rules &amp; regulations, fees rules, nutrition rules and gym etiquette are included in the signed admission PDF and are also published on the{" "}
+            <a href="/rules-and-regulations" target="_blank" rel="noopener noreferrer" className="text-brand-orange underline">Rules &amp; Regulations</a> page.
+          </p>
           <button
             type="button"
             onClick={() => {
