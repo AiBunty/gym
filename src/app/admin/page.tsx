@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
-  Loader2, RefreshCw, Globe, Mail, QrCode, CalendarDays, Filter, Users, UserCheck, ClipboardList, MessageCircle,
+  Loader2, RefreshCw, Globe, Mail, QrCode, CalendarDays, Filter, Users, UserCheck, ClipboardList, MessageCircle, Phone,
 } from "lucide-react";
 
 type Summary = Record<string, unknown>;
@@ -25,6 +25,7 @@ const LINKS = [
   { href: "/admin/events", label: "Events", desc: "Event forms, UPI payments and approvals", icon: CalendarDays },
   { href: "/admin/crm", label: "Lead CRM", desc: "Leads pipeline, notes & follow-ups", icon: Filter },
   { href: "/admin/members", label: "Members", desc: "Member pipeline, admissions & subscriptions", icon: Users },
+  { href: "/admin/followup", label: "Follow Up", desc: "Call & WhatsApp members on break or discontinued", icon: Phone },
   { href: "/admin/attendance", label: "Attendance", desc: "Mark present/absent and send WhatsApp", icon: UserCheck },
   { href: "/admin/operations", label: "Operations Center", desc: "Leads, reports, shake approvals, packages, rules, audit", icon: ClipboardList },
   { href: "/admin/whatsapp", label: "WhatsApp", desc: "Connect WhatsApp Web via Evolution API", icon: MessageCircle },
@@ -87,20 +88,29 @@ export default function AdminDashboardPage() {
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            ["Active Members", summary?.totalActiveMembers],
-            ["Active Workouts", summary?.activeWorkoutMemberships],
-            ["Active Shake Subscriptions", summary?.activeShakeSubscriptions],
-            ["Total Revenue", inr(summary?.totalRevenue)],
-            ["Active Subscriptions", membership?.activeSubscriptions],
-            ["Expiring Soon", membership?.expiringSoon],
-            ["Total Leads", leadCount ?? "—"],
-            ["Outstanding Fees", inr(membership?.outstanding)],
-          ].map(([label, val]) => (
-            <div key={String(label)} className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-              <p className="text-xs uppercase tracking-wide text-zinc-300">{String(label)}</p>
-              <p className="mt-1 text-2xl font-bold text-white">{String(val ?? "-")}</p>
-            </div>
-          ))}
+            { label: "Active Members", val: membership?.activeMembers ?? summary?.totalActiveMembers, href: "/admin/members" },
+            { label: "On Break", val: membership?.onBreak, href: "/admin/followup" },
+            { label: "Discontinued", val: membership?.discontinued, href: "/admin/followup" },
+            { label: "Expiring Soon", val: membership?.expiringSoon, href: "/admin/members" },
+            { label: "Active Subscriptions", val: membership?.activeSubscriptions, href: "/admin/members" },
+            { label: "Total Revenue", val: inr(summary?.totalRevenue) },
+            { label: "Total Leads", val: leadCount ?? "—", href: "/admin/crm" },
+            { label: "Outstanding Fees", val: inr(membership?.outstanding), href: "/admin/members" },
+          ].map((card) => {
+            const inner = (
+              <>
+                <p className="text-xs uppercase tracking-wide text-zinc-300">{card.label}</p>
+                <p className="mt-1 text-2xl font-bold text-white">{String(card.val ?? "-")}</p>
+              </>
+            );
+            return card.href ? (
+              <Link key={card.label} href={card.href} className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 transition hover:border-brand-orange/60">
+                {inner}
+              </Link>
+            ) : (
+              <div key={card.label} className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">{inner}</div>
+            );
+          })}
         </div>
 
         <section>
