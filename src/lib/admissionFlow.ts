@@ -1,6 +1,7 @@
 import { callAppsScript } from "@/lib/appsScript";
 import { sendSubmissionEmails } from "@/lib/email";
 import { buildSimplePdfBuffer } from "@/lib/simplePdf";
+import { buildAdmissionFormPdf } from "@/lib/admissionPdf";
 import { buildWhatsAppConfirmationMessage, sendWhatsAppAdmissionPdf } from "@/lib/notify";
 import {
   memberDeclaration,
@@ -182,7 +183,15 @@ export async function processAdmissionSubmission(
     "This document is a record of the member's admission and agreement to the club rules, fee rules and liability terms. It is recommended that the club obtains independent legal review of this template.",
   ];
 
-  const pdfBuffer = buildSimplePdfBuffer("Wani's Club Level Up - Member Admission Form", pdfLines);
+  const pdfBuffer = await buildAdmissionFormPdf({
+    payload,
+    subscription: sub,
+    admissionId,
+    memberId,
+    acceptedAt,
+    rules: { workout: workoutPublished, nutrition: nutritionPublished, etiquette: etiquettePublished },
+    photo: photo && !("error" in photo) ? { content: photo.content, contentType: photo.contentType } : null,
+  });
   const attachments: Attachment[] = [
     { filename: `admission-${memberId || admissionId}.pdf`, content: pdfBuffer, contentType: "application/pdf" },
   ];

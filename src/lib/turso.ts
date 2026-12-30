@@ -768,6 +768,12 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await getAttendanceSummary(payload) };
       case "getAttendanceHistory":
         return { ok: true, status: 200, data: await getAttendanceHistory(payload) };
+      case "addHoliday":
+        return { ok: true, status: 200, data: await addHoliday(payload) };
+      case "listHolidays":
+        return { ok: true, status: 200, data: await listHolidays() };
+      case "removeHoliday":
+        return { ok: true, status: 200, data: await removeHoliday(payload) };
       case "listEvents":
         return { ok: true, status: 200, data: await listEvents() };
       case "getEvent":
@@ -824,6 +830,8 @@ async function ensureSchema(): Promise<void> {
       await run("CREATE TABLE IF NOT EXISTS event_registrations (registration_id TEXT PRIMARY KEY, event_id TEXT, full_name TEXT, mobile TEXT, email TEXT, quantity INTEGER, amount INTEGER, payment_status TEXT, payment_reference TEXT, payment_note TEXT, status TEXT, rejection_reason TEXT, reviewed_by TEXT, reviewed_at TEXT, created_at TEXT)");
       await run("CREATE INDEX IF NOT EXISTS idx_event_registrations_event ON event_registrations(event_id)");
       await run("CREATE INDEX IF NOT EXISTS idx_event_registrations_mobile ON event_registrations(mobile)");
+      await run("CREATE TABLE IF NOT EXISTS attendance_holidays (holiday_id TEXT PRIMARY KEY, holiday_date TEXT, batch TEXT, reason TEXT, created_by TEXT, created_at TEXT)");
+      await run("CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_holidays_unique ON attendance_holidays(holiday_date, batch)");
       await ensureColumnExists("members", "batch", "TEXT");
       await ensureColumnExists("admissions", "batch", "TEXT");
       const admins = await rows("SELECT email FROM admin_users");
@@ -1837,6 +1845,10 @@ async function deleteAdmission(payload: Payload) {
 
 
 /* ================= ATTENDANCE ================= */
+function isSundayYmd(ymd: string): boolean {
+  return new Date(parseYmd(ymd)).getUTCDay() === 0;
+}
+
 async function computeAttendanceData(payload: Payload) {
   const date = str(payload.date || todayIst());
   const batchFilter = str(payload.batch || "").trim();
@@ -1846,6 +1858,12 @@ async function computeAttendanceData(payload: Payload) {
   const subs = await rows("SELECT * FROM member_subscriptions");
   const admissions = await rows("SELECT * FROM admissions");
   const attendance = await rows("SELECT * FROM member_attendance WHERE attendance_date = ?", [date]);
+  const holidays = await rows("SELECT * FROM attendance_holidays");
+  const dayHolidays = holidays.filter((h) => str(h.holiday_date) === date);
+  const sunday = isSundayYmd(date);
+  const allDayHoliday = dayHolidays.find((h) => str(h.batch || "") === "");
+  const holidayAll = sunday || Boolean(allDayHoliday);
+  const holidayAllReason = sunday ? "Sunday Holiday" : allDayHoliday ? str(allDayHoliday.reason || "Holiday") : "";
 
   const admByMember: Record<string, Record<string, unknown>> = {};
   for (const a of admissions) admByMember[str(a.member_id)] = a;
@@ -1867,12 +1885,17 @@ async function computeAttendanceData(payload: Payload) {
     if (batchFilter && batch !== batchFilter) continue;
     const sub = latestSub[memberId] || null;
     const att = attByMember[memberId] || null;
+    const batchHoliday = dayHolidays.find((h) => str(h.batch || "") !== "" && str(h.batch) === batch);
+    const isHoliday = holidayAll || Boolean(batchHoliday);
+    const holidayReason = holidayAll ? holidayAllReason : batchHoliday ? str(batchHoliday.reason || "Holiday") : "";
     result.push({
       member_id: memberId,
       full_name: str(m.full_name),
       mobile: str(m.mobile),
       email: str(m.email),
       batch,
+      is_holiday: isHoliday,
+      holiday_reason: holidayReason,
       pipeline_status: pipeline,
       plan_name: sub ? str(sub.plan_name) : "",
       expiry_date: sub ? str(sub.expiry_date) : "",
@@ -1886,12 +1909,12 @@ async function computeAttendanceData(payload: Payload) {
     });
   }
   result.sort((a, b) => String(a.batch || "").localeCompare(String(b.batch || "")) || String(a.full_name).localeCompare(String(b.full_name)));
-  return { date, members: result };
+  return { date, isSunday: sunday, holidayAll, holidayReason: holidayAllReason, members: result };
 }
 
 async function listAttendance(payload: Payload) {
-  const { date, members } = await computeAttendanceData(payload);
-  return { ok: true, date, members };
+  const data = await computeAttendanceData(payload);
+  return { ok: true, ...data };
 }
 
 async function getAttendanceSummary(payload: Payload) {
@@ -1914,19 +1937,47 @@ async function markAttendance(payload: Payload) {
   const notes = str(payload.notes);
   if (!memberId) return { ok: false, message: "Member ID is required." };
   if (status !== "PRESENT" && status !== "ABSENT") return { ok: false, message: "Status must be PRESENT or ABSENT." };
-  const member = await rows("SELECT member_id, batch FROM members WHERE member_id = ? LIMIT 1", [memberId]);
+  if (isSundayYmd(date)) return { ok: false, message: "Sunday is a holiday. Attendance cannot be marked." };
+  const member = await rows("SELECT member_id, full_name, email, mobile, batch FROM members WHERE member_id = ? LIMIT 1", [memberId]);
   if (!member.length) return { ok: false, message: "Member not found." };
-  const existing = await rows("SELECT attendance_id FROM member_attendance WHERE member_id = ? AND attendance_date = ? LIMIT 1", [memberId, date]);
+  const effectiveBatch = batch || str(member[0].batch);
+  const holidays = await rows("SELECT * FROM attendance_holidays");
+  const blockingHoliday = holidays.find(
+    (h) => str(h.holiday_date) === date && (str(h.batch || "") === "" || str(h.batch) === effectiveBatch)
+  );
+  if (blockingHoliday) {
+    return {
+      ok: false,
+      message: `Selected date is a holiday (${str(blockingHoliday.reason || "Holiday")})${str(blockingHoliday.batch || "") ? " for batch " + str(blockingHoliday.batch) : ""}. Attendance cannot be marked.`,
+    };
+  }
+  const existing = await rows("SELECT attendance_id, status FROM member_attendance WHERE member_id = ? AND attendance_date = ? LIMIT 1", [memberId, date]);
+  const previousStatus = existing.length ? str(existing[0].status) : "";
   const now = nowIst();
   let attendanceId = existing.length ? str(existing[0].attendance_id) : await nextId("member_attendance", "attendance_id", "ATT-", 5);
-  const effectiveBatch = batch || str(member[0].batch);
   if (existing.length) {
     await run("UPDATE member_attendance SET status = ?, batch = ?, marked_by = ?, marked_at = ?, notes = ? WHERE member_id = ? AND attendance_date = ?", [status, effectiveBatch, markedBy, now, notes, memberId, date]);
   } else {
     await run("INSERT INTO member_attendance (attendance_id, member_id, attendance_date, status, batch, marked_by, marked_at, notes) VALUES (?,?,?,?,?,?,?,?)", [attendanceId, memberId, date, status, effectiveBatch, markedBy, now, notes]);
   }
-  await appendAudit(markedBy, "staff", "MARK_ATTENDANCE", "Attendance", attendanceId, "", `${status} ${date}`, "");
-  return { ok: true, message: `Marked ${status} for ${date}.`, attendanceId, status, date };
+  await appendAudit(markedBy, "staff", "MARK_ATTENDANCE", "Attendance", attendanceId, previousStatus, `${status} ${date}`, "");
+  const newlyAbsent = status === "ABSENT" && previousStatus !== "ABSENT";
+  return {
+    ok: true,
+    message: `Marked ${status} for ${date}.`,
+    attendanceId,
+    status,
+    date,
+    newlyAbsent,
+    wasStatus: previousStatus,
+    member: {
+      member_id: memberId,
+      full_name: str(member[0].full_name),
+      email: str(member[0].email),
+      mobile: str(member[0].mobile),
+      batch: effectiveBatch,
+    },
+  };
 }
 
 async function bulkMarkAttendance(payload: Payload) {
@@ -1934,11 +1985,17 @@ async function bulkMarkAttendance(payload: Payload) {
   const markedBy = str(payload.markedBy || "admin");
   const records = Array.isArray(payload.records) ? (payload.records as Payload[]) : [];
   let saved = 0;
+  const absentMembers: Record<string, unknown>[] = [];
   for (const rec of records) {
     const res = await markAttendance({ ...rec, date, markedBy });
-    if (res.ok) saved++;
+    if (res.ok) {
+      saved++;
+      if ((res as { newlyAbsent?: boolean }).newlyAbsent && (res as { member?: Record<string, unknown> }).member) {
+        absentMembers.push((res as { member: Record<string, unknown> }).member);
+      }
+    }
   }
-  return { ok: true, message: `Attendance saved for ${saved} member(s).`, saved, date };
+  return { ok: true, message: `Attendance saved for ${saved} member(s).`, saved, date, absentMembers };
 }
 
 async function getAttendanceHistory(payload: Payload) {
@@ -2188,3 +2245,37 @@ async function getEventRegistrationById(registrationId: string) {
   return list[0] || null;
 }
 
+
+async function addHoliday(payload: Payload) {
+  const date = str(payload.date ?? payload.holiday_date).trim();
+  const scope = str(payload.scope || "ALL").toUpperCase() === "BATCH" ? "BATCH" : "ALL";
+  const batch = scope === "BATCH" ? str(payload.batch).trim() : "";
+  const reason = str(payload.reason || (scope === "BATCH" ? `Holiday for ${batch}` : "Holiday")).trim();
+  const createdBy = str(payload.createdBy || "admin");
+  if (!date) return { ok: false, message: "Holiday date is required." };
+  if (scope === "BATCH" && !batch) return { ok: false, message: "Batch is required for a batch holiday." };
+  if (isSundayYmd(date)) return { ok: false, message: "Sunday is already a weekly holiday." };
+  const all = await rows("SELECT * FROM attendance_holidays");
+  const existing = all.find((h) => str(h.holiday_date) === date && str(h.batch || "") === batch);
+  if (existing) {
+    await run("UPDATE attendance_holidays SET reason = ?, created_by = ? WHERE holiday_id = ?", [reason, createdBy, str(existing.holiday_id)]);
+    return { ok: true, message: "Holiday updated.", holidayId: str(existing.holiday_id) };
+  }
+  const id = await nextId("attendance_holidays", "holiday_id", "HOL-", 5);
+  await run("INSERT INTO attendance_holidays (holiday_id, holiday_date, batch, reason, created_by, created_at) VALUES (?,?,?,?,?,?)", [id, date, batch, reason, createdBy, nowIst()]);
+  await appendAudit(createdBy, "admin", "ADD_HOLIDAY", "AttendanceHoliday", id, "", `${date} ${batch || "ALL"} ${reason}`, "");
+  return { ok: true, message: scope === "BATCH" ? `Holiday added for batch ${batch}.` : "Holiday added for all batches.", holidayId: id };
+}
+
+async function listHolidays() {
+  const list = await rows("SELECT * FROM attendance_holidays ORDER BY holiday_date");
+  return { ok: true, holidays: list };
+}
+
+async function removeHoliday(payload: Payload) {
+  const id = str(payload.holidayId ?? payload.holiday_id);
+  if (!id) return { ok: false, message: "Holiday ID is required." };
+  await run("DELETE FROM attendance_holidays WHERE holiday_id = ?", [id]);
+  await appendAudit("admin", "admin", "REMOVE_HOLIDAY", "AttendanceHoliday", id, "", "deleted", "");
+  return { ok: true, message: "Holiday removed." };
+}

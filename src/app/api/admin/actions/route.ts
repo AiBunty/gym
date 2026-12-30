@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
-import { sendSubmissionEmails } from "@/lib/email";
+import { sendCustomEmail, sendSubmissionEmails } from "@/lib/email";
 import { sendWhatsAppConfirmation } from "@/lib/notify";
+import { sendWhatsAppText, isWhatsAppConfigured } from "@/lib/whatsapp";
+import { getRandomAbsentMotivation } from "@/lib/attendanceMessages";
 
 const ALLOWED_ACTIONS = new Set([
   "listPackagesAdmin",
@@ -49,6 +51,9 @@ const ALLOWED_ACTIONS = new Set([
   "bulkMarkAttendance",
   "getAttendanceSummary",
   "getAttendanceHistory",
+  "addHoliday",
+  "listHolidays",
+  "removeHoliday",
   "listEvents",
   "getEvent",
   "createEvent",
@@ -104,6 +109,40 @@ export async function POST(request: NextRequest) {
       } catch (waError) {
         console.error("Admin lead WhatsApp error:", waError);
       }
+    }
+
+    if ((action === "markAttendance" || action === "bulkMarkAttendance") && result.data.ok) {
+      const dataRec = result.data as Record<string, unknown>;
+      const absentMembers: Record<string, unknown>[] =
+        action === "markAttendance"
+          ? dataRec.newlyAbsent && dataRec.member
+            ? [dataRec.member as Record<string, unknown>]
+            : []
+          : Array.isArray(dataRec.absentMembers)
+            ? (dataRec.absentMembers as Record<string, unknown>[])
+            : [];
+      const date = String(dataRec.date || body.date || "");
+      await Promise.all(
+        absentMembers.map(async (m) => {
+          const msg = getRandomAbsentMotivation(String(m.full_name || ""), date);
+          const tasks: Promise<unknown>[] = [];
+          if (m.email) {
+            tasks.push(
+              sendCustomEmail({
+                to: String(m.email),
+                subject: msg.subject,
+                html: msg.html,
+                text: msg.text,
+              }).catch(() => null)
+            );
+          }
+          if (m.mobile && isWhatsAppConfigured()) {
+            tasks.push(sendWhatsAppText(String(m.mobile), msg.whatsapp).catch(() => null));
+          }
+          await Promise.allSettled(tasks);
+        })
+      );
+      dataRec.absentNotified = absentMembers.length;
     }
 
     return NextResponse.json(result.data);

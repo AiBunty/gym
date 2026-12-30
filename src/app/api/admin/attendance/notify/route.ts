@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { verifyAdminToken } from "@/lib/adminAuth";
 import { callAppsScript } from "@/lib/appsScript";
 import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
+import { getRandomAbsentMotivation } from "@/lib/attendanceMessages";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +36,9 @@ export async function POST(request: NextRequest) {
       const name = String(m.full_name || "");
       const text = customMessage
         ? customMessage.replace(/\{name\}/g, name).replace(/\{date\}/g, date)
-        : type === "PRESENT"
-          ? `Hi ${name}, your attendance for ${date} at Wani's Club Level Up is marked PRESENT. Keep it up!`
-          : `Hi ${name}, you were marked ABSENT for ${date} at Wani's Club Level Up. See you at the next session.`;
+        : type === "ABSENT"
+          ? getRandomAbsentMotivation(name, date).whatsapp
+          : `Hi ${name}, your attendance for ${date} at Wani's Club Level Up is marked PRESENT. Keep it up!`;
       const phone = String(m.mobile || "");
       if (!phone) {
         results.push({ memberId, ok: false, message: "No mobile number." });

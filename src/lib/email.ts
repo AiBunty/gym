@@ -59,6 +59,37 @@ export async function loadCmsConfigFromRemote(): Promise<CmsData> {
   return normalizeCmsData(payload);
 }
 
+export async function sendCustomEmail(args: {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  try {
+    const { emailSettings } = await loadEmailConfigFromCms();
+    if (!emailSettings?.enabled) return { ok: false, skipped: true, error: "SMTP is not enabled." };
+    const transporter = await createTransporter(emailSettings);
+    const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
+    const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
+    if (!args.to?.trim()) return { ok: false, skipped: true, error: "No recipient email." };
+    await transporter.sendMail({
+      from: `${fromDisplay} <${fromEmail}>`,
+      replyTo: fromEmail,
+      to: args.to,
+      subject: args.subject,
+      html: args.html,
+      text: args.text,
+      headers: {
+        "Auto-Submitted": "auto-generated",
+        "X-Auto-Response-Suppress": "All",
+      },
+    });
+    return { ok: true };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "Email failed." };
+  }
+}
+
 export async function sendOtpEmail(to: string, otp: string, purpose = "Admin Login"): Promise<{ ok: boolean; message: string }> {
   const { emailSettings } = await loadEmailConfigFromCms();
   const transporter = await createTransporter(emailSettings);
