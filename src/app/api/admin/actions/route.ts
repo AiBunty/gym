@@ -40,6 +40,10 @@ const ALLOWED_ACTIONS = new Set([
   "renewMemberSubscription",
   "updateSubscriptionStatus",
   "getMembershipSummary",
+  "saveMemberPhoto",
+  "getMemberPhoto",
+  "updateAdmission",
+  "deleteAdmission",
 ]);
 
 export async function POST(request: NextRequest) {

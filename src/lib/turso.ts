@@ -742,6 +742,14 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await getMemberDashboard(str(payload.memberId)) };
       case "getInvoice":
         return { ok: true, status: 200, data: await getInvoiceRow(str(payload.invoiceId)) };
+      case "saveMemberPhoto":
+        return { ok: true, status: 200, data: await saveMemberPhoto(payload) };
+      case "getMemberPhoto":
+        return { ok: true, status: 200, data: await getMemberPhoto(str(payload.memberId)) };
+      case "updateAdmission":
+        return { ok: true, status: 200, data: await updateAdmission(payload) };
+      case "deleteAdmission":
+        return { ok: true, status: 200, data: await deleteAdmission(payload) };
       default:
         return null;
     }
@@ -762,6 +770,7 @@ async function ensureSchema(): Promise<void> {
       await run("CREATE TABLE IF NOT EXISTS idempotency_keys (idempotency_key TEXT PRIMARY KEY, result_json TEXT, created_at TEXT)");
       await run("CREATE TABLE IF NOT EXISTS auth_otp (otp_request_id TEXT, member_id TEXT, email TEXT, otp_hash TEXT, created_at TEXT, expires_at TEXT, failed_attempts INTEGER, used_at TEXT, status TEXT)");
       await run("CREATE TABLE IF NOT EXISTS user_sessions (session_id TEXT, member_id TEXT, session_token_hash TEXT, created_at TEXT, expires_at TEXT, last_activity TEXT, revoked_at TEXT, status TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS member_photos (member_id TEXT PRIMARY KEY, filename TEXT, content_type TEXT, photo_base64 TEXT, updated_at TEXT)");
       const admins = await rows("SELECT email FROM admin_users");
       if (admins.length === 0) {
         for (const e of ["sayaliwani97@gmail.com", "parin11@gmail.com"]) {
@@ -1706,3 +1715,67 @@ async function getInvoiceImpl(invoiceId: string) {
   const member = await rows("SELECT * FROM members WHERE member_id = ? LIMIT 1", [str(inv[0].member_id)]);
   return { ok: true, invoice: inv[0], items, member: member[0] || {} };
 }
+
+async function saveMemberPhoto(payload: Payload) {
+  await ensureSchema();
+  const memberId = str(payload.memberId);
+  const base64 = str(payload.base64);
+  if (!memberId || !base64) return { ok: false, message: "Member and photo are required." };
+  const filename = str(payload.filename || "photo.jpg");
+  const contentType = str(payload.contentType || "image/jpeg");
+  const existing = await rows("SELECT member_id FROM member_photos WHERE member_id = ? LIMIT 1", [memberId]);
+  if (existing.length) {
+    await run("UPDATE member_photos SET filename = ?, content_type = ?, photo_base64 = ?, updated_at = ? WHERE member_id = ?", [filename, contentType, base64, nowIst(), memberId]);
+  } else {
+    await run("INSERT INTO member_photos (member_id, filename, content_type, photo_base64, updated_at) VALUES (?,?,?,?,?)", [memberId, filename, contentType, base64, nowIst()]);
+  }
+  return { ok: true, message: "Photo saved." };
+}
+async function getMemberPhoto(memberId: string) {
+  await ensureSchema();
+  const list = await rows("SELECT * FROM member_photos WHERE member_id = ? LIMIT 1", [str(memberId)]);
+  if (!list.length) return { ok: false, message: "No photo found." };
+  return { ok: true, photo: { filename: str(list[0].filename), contentType: str(list[0].content_type), base64: str(list[0].photo_base64) } };
+}
+async function updateAdmission(payload: Payload) {
+  const admissionId = str(payload.admissionId);
+  if (!admissionId) return { ok: false, message: "Admission ID is required." };
+  const existing = await rows("SELECT * FROM admissions WHERE admission_id = ? LIMIT 1", [admissionId]);
+  if (!existing.length) return { ok: false, message: "Admission not found." };
+  const old = existing[0];
+  const memberId = str(old.member_id);
+  const fullName = str(payload.fullName ?? old.full_name);
+  const mobile = str(payload.mobile ?? old.mobile);
+  const email = str(payload.email ?? old.email);
+  const dob = str(payload.dob ?? old.dob);
+  const gender = str(payload.gender ?? old.gender);
+  const address = str(payload.address ?? old.address);
+  const fitnessGoal = str(payload.fitnessGoal ?? old.fitness_goal);
+  const joiningDate = str(payload.joiningDate ?? old.joining_date);
+  const emName = str(payload.emergencyContactName ?? old.emergency_contact_name);
+  const emPhone = str(payload.emergencyContactPhone ?? old.emergency_contact_phone);
+  const emRel = str(payload.emergencyContactRelation ?? old.emergency_contact_relation);
+  const healthInfo = str(payload.healthInfo ?? old.health_info);
+  const liability = str(payload.liabilityAccepted ?? old.liability_accepted);
+  const acceptedAt = str(payload.liabilityAcceptedAt ?? old.liability_accepted_at);
+  await run("UPDATE admissions SET full_name=?, mobile=?, email=?, dob=?, gender=?, address=?, fitness_goal=?, joining_date=?, emergency_contact_name=?, emergency_contact_phone=?, emergency_contact_relation=?, health_info=?, liability_accepted=?, liability_accepted_at=? WHERE admission_id=?", [fullName, mobile, email, dob, gender, address, fitnessGoal, joiningDate, emName, emPhone, emRel, healthInfo, liability, acceptedAt, admissionId]);
+  await run("UPDATE members SET full_name=?, mobile=?, email=?, fitness_goal=?, joining_date=?, updated_at=? WHERE member_id=?", [fullName, mobile, email, fitnessGoal, joiningDate, nowIst(), memberId]);
+  await appendAudit("admin", "admin", "UPDATE_ADMISSION", "Admission", admissionId, "", "updated", "");
+  return { ok: true, message: "Admission updated." };
+}
+async function deleteAdmission(payload: Payload) {
+  const admissionId = str(payload.admissionId);
+  if (!admissionId) return { ok: false, message: "Admission ID is required." };
+  const existing = await rows("SELECT member_id FROM admissions WHERE admission_id = ? LIMIT 1", [admissionId]);
+  if (!existing.length) return { ok: false, message: "Admission not found." };
+  const memberId = str(existing[0].member_id);
+  await run("DELETE FROM admissions WHERE admission_id = ?", [admissionId]);
+  await run("DELETE FROM member_photos WHERE member_id = ?", [memberId]);
+  const counts = ["member_subscriptions", "workout_memberships", "nutrition_subscriptions", "combo_subscriptions"];
+  let hasRefs = false;
+  for (const t of counts) { const r = await rows(`SELECT COUNT(*) AS c FROM ${q(t)} WHERE member_id = ?`, [memberId]); if (Number(r[0]?.c || 0) > 0) { hasRefs = true; break; } }
+  if (!hasRefs) { const more = await rows("SELECT COUNT(*) AS c FROM admissions WHERE member_id = ?", [memberId]); if (Number(more[0]?.c || 0) === 0) await run("DELETE FROM members WHERE member_id = ?", [memberId]); }
+  await appendAudit("admin", "admin", "DELETE_ADMISSION", "Admission", admissionId, "", "deleted", "");
+  return { ok: true, message: "Admission deleted." };
+}
+

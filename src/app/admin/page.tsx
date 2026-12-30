@@ -143,8 +143,8 @@ export default function AdminPage() {
       if (result?.ok && result?.data) {
         setStatusMessage(
           result?.usingDefaults
-            ? "Google Sheet CMS tab is empty. Showing code defaults. Enter admin key and click Seed CMS Sheet."
-            : "CMS loaded successfully from Google Sheet."
+            ? "CMS is empty. Showing code defaults. Enter admin key and click Seed CMS."
+            : "CMS loaded successfully."
         );
       } else {
         setCmsUsingDefaults(true);
@@ -209,9 +209,9 @@ export default function AdminPage() {
       setCmsUsingDefaults(false);
       setLastSavedCmsData(cmsData);
       if (section) {
-        setStatusMessage(`${cmsSectionLabels[section]} saved to Google Sheet.`);
+        setStatusMessage(`${cmsSectionLabels[section]} saved.`);
       } else {
-        setStatusMessage(cmsUsingDefaults ? "Default CMS values saved to Google Sheet." : "Saved to Google Sheet via Apps Script.");
+        setStatusMessage(cmsUsingDefaults ? "Default CMS values saved." : "Saved successfully.");
       }
     } catch {
       setStatusMessage(section ? `${cmsSectionLabels[section]} not saved due to network error.` : "Save failed due to network error.");
@@ -263,7 +263,7 @@ export default function AdminPage() {
 
       setNewAdminPassword("");
       setConfirmAdminPassword("");
-      setStatusMessage("Admin credentials saved in Google Sheet.");
+      setStatusMessage("Admin credentials saved.");
     } catch {
       setStatusMessage("Failed to save admin credentials.");
     } finally {
@@ -605,7 +605,7 @@ export default function AdminPage() {
         return;
       }
 
-      setStatusMessage("LAP tabs initialized successfully in Google Sheets.");
+      setStatusMessage("LAP tabs initialized successfully.");
     } catch {
       setStatusMessage("Failed to initialize LAP tabs.");
     } finally {
@@ -1465,13 +1465,13 @@ export default function AdminPage() {
 
           {cmsUsingDefaults ? (
             <p className="mt-3 text-xs text-amber-300">
-              The website is currently using built-in CMS defaults from code. The Google Sheet CMS tab will stay empty until you enter the admin key and click `Seed CMS Sheet`.
+              The website is currently using built-in CMS defaults. Enter the admin key and click `Seed CMS` to save these defaults to the database.
             </p>
           ) : null}
 
           <div className="mt-4 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
-            <p className="text-sm font-semibold text-zinc-200">Admin Login Credentials (Google Sheet)</p>
-            <p className="mt-1 text-xs text-zinc-400">Update username/password stored in Admin Credentials sheet.</p>
+            <p className="text-sm font-semibold text-zinc-200">Admin Login Credentials</p>
+            <p className="mt-1 text-xs text-zinc-400">Update the legacy username/password stored in the database. Admin login uses email OTP.</p>
 
             <div className="mt-3 grid gap-3 sm:grid-cols-3">
               <input

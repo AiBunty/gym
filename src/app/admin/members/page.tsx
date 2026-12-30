@@ -79,6 +79,8 @@ export default function AdminMembersPage() {
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [showAdmission, setShowAdmission] = useState(false);
   const [showSubscription, setShowSubscription] = useState(false);
+  const [editingAdmission, setEditingAdmission] = useState<Record<string, unknown> | null>(null);
+  const [qrMember, setQrMember] = useState<{ id: string; name: string } | null>(null);
   const [exportPipeline, setExportPipeline] = useState("");
   const [exporting, setExporting] = useState(false);
   const [dragOver, setDragOver] = useState<PipelineKey | null>(null);
@@ -167,6 +169,13 @@ export default function AdminMembersPage() {
     } finally {
       setExporting(false);
     }
+  };
+
+  const removeAdmission = async (admissionId: string) => {
+    if (!window.confirm("Delete this admission? This will remove the admission form and its photo.")) return;
+    const d = await adminAction(token, "deleteAdmission", { admissionId });
+    setMessage(d.message || (d.ok ? "Admission deleted." : "Failed."));
+    loadAll(token);
   };
 
   const filtered = useMemo(() => {
@@ -324,6 +333,7 @@ export default function AdminMembersPage() {
                           <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"><CalendarClock size={11} /> {m.days_left} days left</p>
                         ) : null}
                         <div className="mt-2 flex items-center justify-end gap-2">
+                          <button onClick={() => setQrMember({ id: m.member_id, name: m.full_name })} className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">QR</button>
                           <select
                             value={m.pipeline_status}
                             onChange={(e) => moveMember(m.member_id, e.target.value as PipelineKey)}
@@ -345,7 +355,7 @@ export default function AdminMembersPage() {
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">Admission</th><th className="p-3">Member</th><th className="p-3">Mobile</th><th className="p-3">Emergency</th><th className="p-3">Liability</th><th className="p-3">Date</th></tr>
+                <tr><th className="p-3">Admission</th><th className="p-3">Member</th><th className="p-3">Mobile</th><th className="p-3">Emergency</th><th className="p-3">Liability</th><th className="p-3">Date</th><th className="p-3">Actions</th></tr>
               </thead>
               <tbody>
                 {admissions.map((a) => (
@@ -356,6 +366,13 @@ export default function AdminMembersPage() {
                     <td className="p-3">{String(a.emergency_contact_name)} · {String(a.emergency_contact_phone)}</td>
                     <td className="p-3">{String(a.liability_accepted) === "true" ? "Accepted" : "—"}</td>
                     <td className="p-3">{String(a.admission_date)}</td>
+                    <td className="p-3">
+                      <div className="flex flex-wrap gap-1">
+                        <button onClick={() => setEditingAdmission(a)} className="rounded-lg bg-zinc-800 px-2 py-1 text-xs font-semibold text-zinc-200">Edit</button>
+                        <button onClick={() => setQrMember({ id: String(a.member_id), name: String(a.full_name) })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">QR</button>
+                        <button onClick={() => removeAdmission(String(a.admission_id))} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Delete</button>
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -416,7 +433,181 @@ export default function AdminMembersPage() {
           onCreated={() => { setShowSubscription(false); loadAll(token); }}
         />
       )}
+      {editingAdmission && (
+        <EditAdmissionModal
+          token={token}
+          admission={editingAdmission}
+          onClose={() => setEditingAdmission(null)}
+          onSaved={() => { setEditingAdmission(null); loadAll(token); }}
+        />
+      )}
+      {qrMember && <MemberQRModal member={qrMember} onClose={() => setQrMember(null)} />}
     </main>
+  );
+}
+
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || "");
+      resolve(res.includes(",") ? res.split(",")[1] : res);
+    };
+    reader.onerror = () => reject(new Error("Unable to read file."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function MemberQRModal({ member, onClose }: { member: { id: string; name: string }; onClose: () => void }) {
+  const qrUrl = `/api/qr?text=${encodeURIComponent(member.id)}&size=420`;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-sm rounded-3xl border border-zinc-700 bg-zinc-950 p-6 text-center">
+        <div className="flex items-start justify-between">
+          <h3 className="text-lg font-bold text-white">Member QR Code</h3>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800" aria-label="Close"><X size={20} /></button>
+        </div>
+        <p className="mt-1 text-sm text-zinc-300">{member.name}</p>
+        <p className="font-mono text-sm text-brand-orange">{member.id}</p>
+        <div className="mx-auto mt-4 w-fit rounded-2xl bg-white p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={qrUrl} alt="Member QR" className="h-56 w-56" />
+        </div>
+        <div className="mt-4 flex justify-center gap-2">
+          <a href={qrUrl} download={`member-qr-${member.id}.png`} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-3 py-2 text-xs font-bold text-black"><Download size={14} /> Download QR</a>
+          <button onClick={onClose} className="rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200">Close</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditAdmissionModal({ token, admission, onClose, onSaved }: { token: string; admission: Record<string, unknown>; onClose: () => void; onSaved: () => void }) {
+  const admissionId = String(admission.admission_id || "");
+  const memberId = String(admission.member_id || "");
+  const [form, setForm] = useState({
+    fullName: String(admission.full_name || ""),
+    mobile: String(admission.mobile || ""),
+    email: String(admission.email || ""),
+    dob: String(admission.dob || ""),
+    gender: String(admission.gender || ""),
+    address: String(admission.address || ""),
+    fitnessGoal: String(admission.fitness_goal || "General Fitness"),
+    joiningDate: String(admission.joining_date || ""),
+    emergencyContactName: String(admission.emergency_contact_name || ""),
+    emergencyContactPhone: String(admission.emergency_contact_phone || ""),
+    emergencyContactRelation: String(admission.emergency_contact_relation || ""),
+    healthInfo: String(admission.health_info || ""),
+  });
+  const [photoPreview, setPhotoPreview] = useState("");
+  const [newPhoto, setNewPhoto] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    adminAction<{ ok?: boolean; photo?: { base64?: string; contentType?: string } }>(token, "getMemberPhoto", { memberId })
+      .then((d) => {
+        if (active && d.ok && d.photo?.base64) setPhotoPreview(`data:${d.photo.contentType || "image/jpeg"};base64,${d.photo.base64}`);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [token, memberId]);
+
+  const onPhotoChange = (file: File | null) => {
+    setNewPhoto(file);
+    if (file) setPhotoPreview(URL.createObjectURL(file));
+  };
+
+  const save = async () => {
+    setError("");
+    if (!form.fullName.trim()) return setError("Full name is required.");
+    if (!form.mobile.trim()) return setError("Mobile number is required.");
+    if (newPhoto && newPhoto.size > 3 * 1024 * 1024) return setError("Photo must be under 3 MB.");
+    setSaving(true);
+    try {
+      const d = await adminAction(token, "updateAdmission", { admissionId, ...form });
+      if (d.ok === false) {
+        setError(d.message || "Failed to update admission.");
+        return;
+      }
+      if (newPhoto) {
+        const base64 = await fileToBase64(newPhoto);
+        const p = await adminAction(token, "saveMemberPhoto", { memberId, filename: newPhoto.name, contentType: newPhoto.type, base64 });
+        if (p.ok === false) {
+          setError(p.message || "Failed to save photo.");
+          return;
+        }
+      }
+      onSaved();
+    } catch {
+      setError("Network error.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const fieldCls = "w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange";
+  const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 px-4 py-6 backdrop-blur-sm">
+      <div className="my-auto w-full max-w-2xl rounded-3xl border border-zinc-700 bg-zinc-950 p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="text-xl font-bold text-white">Edit Admission</h3>
+            <p className="text-xs text-zinc-400">{admissionId} · Member {memberId}</p>
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800" aria-label="Close"><X size={20} /></button>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div><label className={labelCls}>Full Name *</label><input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Mobile Number *</label><input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Email Address</label><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Date of Birth</label><input type="date" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Gender</label><input value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Joining Date</label><input type="date" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} className={fieldCls} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Address</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={fieldCls} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Fitness Goal</label>
+            <select value={form.fitnessGoal} onChange={(e) => setForm({ ...form, fitnessGoal: e.target.value })} className={fieldCls}>
+              <option>Weight Loss</option><option>Weight Gain</option><option>Weight Maintenance</option><option>General Fitness</option><option>Strength &amp; Conditioning</option>
+            </select>
+          </div>
+        </div>
+
+        <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Emergency Contact</p>
+        <div className="mt-2 grid gap-3 sm:grid-cols-3">
+          <div><label className={labelCls}>Contact Name *</label><input value={form.emergencyContactName} onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Contact Phone *</label><input value={form.emergencyContactPhone} onChange={(e) => setForm({ ...form, emergencyContactPhone: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Relation</label><input value={form.emergencyContactRelation} onChange={(e) => setForm({ ...form, emergencyContactRelation: e.target.value })} className={fieldCls} /></div>
+        </div>
+        <div className="mt-3"><label className={labelCls}>Health Conditions / Allergies</label>
+          <textarea rows={2} value={form.healthInfo} onChange={(e) => setForm({ ...form, healthInfo: e.target.value })} className={fieldCls} />
+        </div>
+
+        <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Member Photo</p>
+        <div className="mt-2 flex flex-wrap items-center gap-4">
+          {photoPreview ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photoPreview} alt="Member photo" className="h-24 w-24 rounded-xl border border-zinc-700 object-cover" />
+          ) : <p className="text-xs text-zinc-500">No photo stored.</p>}
+          <div>
+            <label className={labelCls}>Re-upload / Replace Photo (image, max 3 MB)</label>
+            <input type="file" accept="image/*" onChange={(e) => onPhotoChange(e.target.files?.[0] || null)} className="text-xs text-zinc-300" />
+            {newPhoto ? <p className="mt-1 text-[11px] text-zinc-400">New: {newPhoto.name}</p> : null}
+          </div>
+        </div>
+
+        {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Cancel</button>
+          <button onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60">
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Saving..." : "Save Changes"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -448,9 +639,18 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
   const [liability, setLiability] = useState(false);
   const [liabilityAcceptedAt, setLiabilityAcceptedAt] = useState("");
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState("");
   const [documentFile, setDocumentFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  const onPhotoChange = (file: File | null) => {
+    setPhotoFile(file);
+    setPhotoPreview(file ? URL.createObjectURL(file) : "");
+  };
+
+  const fieldCls = "w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange";
+  const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
 
   const workoutPackages = packages.filter((p) => ["studio_group", "online_group", "studio_personal", "online_personal"].includes(String(p.package_type)));
 
@@ -523,50 +723,70 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
         </div>
 
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Full name *" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} inputMode="numeric" placeholder="Mobile number *" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="Email" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} type="date" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} placeholder="Gender" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Address" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <select value={form.fitnessGoal} onChange={(e) => setForm({ ...form, fitnessGoal: e.target.value })} className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange">
-            <option>Weight Loss</option><option>Weight Gain</option><option>Weight Maintenance</option><option>General Fitness</option><option>Strength &amp; Conditioning</option>
-          </select>
-          <input value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} type="date" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+          <div><label className={labelCls}>Full Name *</label><input value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} placeholder="Enter full name" className={fieldCls} /></div>
+          <div><label className={labelCls}>Mobile Number *</label><input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} inputMode="numeric" placeholder="10-digit mobile number" className={fieldCls} /></div>
+          <div><label className={labelCls}>Email Address</label><input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} type="email" placeholder="you@example.com" className={fieldCls} /></div>
+          <div><label className={labelCls}>Date of Birth</label><input value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} type="date" className={fieldCls} /></div>
+          <div><label className={labelCls}>Gender</label>
+            <select value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className={fieldCls}>
+              <option value="">Select gender</option><option>Male</option><option>Female</option><option>Other</option>
+            </select>
+          </div>
+          <div><label className={labelCls}>Joining Date</label><input value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} type="date" className={fieldCls} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Address</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Residential address" className={fieldCls} /></div>
+          <div className="sm:col-span-2"><label className={labelCls}>Fitness Goal</label>
+            <select value={form.fitnessGoal} onChange={(e) => setForm({ ...form, fitnessGoal: e.target.value })} className={fieldCls}>
+              <option>Weight Loss</option><option>Weight Gain</option><option>Weight Maintenance</option><option>General Fitness</option><option>Strength &amp; Conditioning</option>
+            </select>
+          </div>
         </div>
 
         <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Emergency Contact</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-3">
-          <input value={form.emergencyContactName} onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })} placeholder="Contact name *" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.emergencyContactPhone} onChange={(e) => setForm({ ...form, emergencyContactPhone: e.target.value })} inputMode="numeric" placeholder="Contact phone *" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={form.emergencyContactRelation} onChange={(e) => setForm({ ...form, emergencyContactRelation: e.target.value })} placeholder="Relation" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+          <div><label className={labelCls}>Contact Name *</label><input value={form.emergencyContactName} onChange={(e) => setForm({ ...form, emergencyContactName: e.target.value })} placeholder="Who to contact" className={fieldCls} /></div>
+          <div><label className={labelCls}>Contact Phone *</label><input value={form.emergencyContactPhone} onChange={(e) => setForm({ ...form, emergencyContactPhone: e.target.value })} inputMode="numeric" placeholder="Phone number" className={fieldCls} /></div>
+          <div><label className={labelCls}>Relation</label><input value={form.emergencyContactRelation} onChange={(e) => setForm({ ...form, emergencyContactRelation: e.target.value })} placeholder="Parent / Spouse / Friend" className={fieldCls} /></div>
         </div>
-        <textarea rows={2} value={form.healthInfo} onChange={(e) => setForm({ ...form, healthInfo: e.target.value })} placeholder="Health conditions / allergies (optional)" className="mt-3 w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+        <div className="mt-3"><label className={labelCls}>Health Conditions / Allergies (optional)</label>
+          <textarea rows={2} value={form.healthInfo} onChange={(e) => setForm({ ...form, healthInfo: e.target.value })} placeholder="Injuries, medical conditions, allergies..." className={fieldCls} />
+        </div>
 
         <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Plan &amp; Payment</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <select value={packageId} onChange={(e) => selectPackage(e.target.value)} className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange">
-            <option value="">Select plan (optional)</option>
-            {workoutPackages.map((p) => <option key={String(p.package_id)} value={String(p.package_id)}>{String(p.package_name)} — {inr(p.final_price)}</option>)}
-          </select>
-          <input value={startDate} onChange={(e) => setStartDate(e.target.value)} type="date" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} inputMode="numeric" placeholder="Fee amount" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <input value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} inputMode="numeric" placeholder="Amount paid" className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
-          <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange">
-            <option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option>
-          </select>
+          <div><label className={labelCls}>Plan</label>
+            <select value={packageId} onChange={(e) => selectPackage(e.target.value)} className={fieldCls}>
+              <option value="">Select plan (optional)</option>
+              {workoutPackages.map((p) => <option key={String(p.package_id)} value={String(p.package_id)}>{String(p.package_name)} — {inr(p.final_price)}</option>)}
+            </select>
+          </div>
+          <div><label className={labelCls}>Plan Start Date</label><input value={startDate} onChange={(e) => setStartDate(e.target.value)} type="date" className={fieldCls} /></div>
+          <div><label className={labelCls}>Fee Amount (Rs)</label><input value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} inputMode="numeric" placeholder="e.g. 3000" className={fieldCls} /></div>
+          <div><label className={labelCls}>Amount Paid (Rs)</label><input value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} inputMode="numeric" placeholder="e.g. 3000" className={fieldCls} /></div>
+          <div><label className={labelCls}>Payment Method</label>
+            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={fieldCls}>
+              <option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option>
+            </select>
+          </div>
         </div>
 
         <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Photo &amp; Documents (emailed with admission PDF for records)</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
-          <label className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300">
-            <span className="block font-semibold text-zinc-200">Member Photo * (image, max 3 MB)</span>
-            <input type="file" accept="image/*" onChange={(e) => setPhotoFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs text-zinc-400" />
-          </label>
-          <label className="rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300">
-            <span className="block font-semibold text-zinc-200">ID / Document (PDF or image, optional)</span>
-            <input type="file" accept="application/pdf,image/*" onChange={(e) => setDocumentFile(e.target.files?.[0] || null)} className="mt-1 w-full text-xs text-zinc-400" />
-          </label>
+          <div>
+            <label className={labelCls}>Member Photo * (image, max 3 MB)</label>
+            <input type="file" accept="image/*" onChange={(e) => onPhotoChange(e.target.files?.[0] || null)} className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300" />
+            {photoPreview ? (
+              <div className="mt-2 flex items-center gap-3">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={photoPreview} alt="Photo preview" className="h-24 w-24 rounded-xl border border-zinc-700 object-cover" />
+                <button type="button" onClick={() => onPhotoChange(null)} className="text-xs text-red-300 underline">Remove photo</button>
+              </div>
+            ) : <p className="mt-1 text-[11px] text-zinc-500">Photo is required. Preview will appear here.</p>}
+          </div>
+          <div>
+            <label className={labelCls}>ID / Document (PDF or image, optional)</label>
+            <input type="file" accept="application/pdf,image/*" onChange={(e) => setDocumentFile(e.target.files?.[0] || null)} className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300" />
+            {documentFile ? <p className="mt-1 text-[11px] text-zinc-400">Selected: {documentFile.name}</p> : null}
+          </div>
         </div>
 
         <div className="mt-4 rounded-xl border border-zinc-700 bg-black/40 p-4">
