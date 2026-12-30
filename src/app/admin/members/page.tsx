@@ -399,7 +399,7 @@ export default function AdminMembersPage() {
                           <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"><CalendarClock size={11} /> {m.days_left} days left</p>
                         ) : null}
                         <div className="mt-2 flex items-center justify-end gap-2">
-                          <button onClick={() => downloadPdf({ memberId: m.member_id })} className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">PDF</button>
+                          <button onClick={() => downloadPdf({ memberId: m.member_id })} className="rounded-lg border border-brand-orange/60 bg-brand-orange/10 px-2 py-1 text-[11px] font-semibold text-brand-orange">Admission PDF</button>
                           <button onClick={() => setQrMember({ id: m.member_id, name: m.full_name })} className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">QR</button>
                           <select
                             value={m.pipeline_status}
@@ -436,7 +436,7 @@ export default function AdminMembersPage() {
                     <td className="p-3">{String(a.admission_date)}</td>
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1">
-                        <button onClick={() => downloadPdf({ admissionId: String(a.admission_id) })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">PDF</button>
+                        <button onClick={() => downloadPdf({ admissionId: String(a.admission_id) })} className="rounded-lg border border-brand-orange/60 bg-brand-orange/10 px-2 py-1 text-xs font-semibold text-brand-orange">Admission PDF</button>
                         <button onClick={() => setEditingAdmission(a)} className="rounded-lg bg-zinc-800 px-2 py-1 text-xs font-semibold text-zinc-200">Edit</button>
                         <button onClick={() => setQrMember({ id: String(a.member_id), name: String(a.full_name) })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">QR</button>
                         <button onClick={() => removeAdmission(String(a.admission_id))} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Delete</button>
@@ -682,7 +682,7 @@ function EditAdmissionModal({ token, admission, onClose, onSaved, onDownloadPdf 
 
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
-          {onDownloadPdf ? <button onClick={onDownloadPdf} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-200">Download PDF</button> : null}
+          {onDownloadPdf ? <button onClick={onDownloadPdf} className="rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-4 py-2.5 text-sm font-semibold text-brand-orange">Download Admission PDF</button> : null}
           <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Cancel</button>
           <button onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60">
             {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Saving..." : "Save Changes"}
