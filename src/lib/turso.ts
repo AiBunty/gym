@@ -758,6 +758,10 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await updateAdmission(payload) };
       case "deleteAdmission":
         return { ok: true, status: 200, data: await deleteAdmission(payload) };
+      case "getAdmission":
+        return { ok: true, status: 200, data: await getAdmissionData(payload) };
+      case "updateMemberBatch":
+        return { ok: true, status: 200, data: await updateMemberBatch(payload) };
       case "listAttendance":
         return { ok: true, status: 200, data: await listAttendance(payload) };
       case "markAttendance":
@@ -2278,4 +2282,43 @@ async function removeHoliday(payload: Payload) {
   await run("DELETE FROM attendance_holidays WHERE holiday_id = ?", [id]);
   await appendAudit("admin", "admin", "REMOVE_HOLIDAY", "AttendanceHoliday", id, "", "deleted", "");
   return { ok: true, message: "Holiday removed." };
+}
+
+async function getAdmissionData(payload: Payload) {
+  const admissionId = str(payload.admissionId ?? payload.admission_id);
+  const memberIdParam = str(payload.memberId ?? payload.member_id);
+  const allAdmissions = await rows("SELECT * FROM admissions");
+  let admission: Record<string, unknown> | null = null;
+  if (admissionId) {
+    admission = allAdmissions.find((a) => str(a.admission_id) === admissionId) || null;
+  } else if (memberIdParam) {
+    const matching = allAdmissions.filter((a) => str(a.member_id) === memberIdParam);
+    matching.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    admission = matching[0] || null;
+  }
+  if (!admission) return { ok: false, message: "Admission not found." };
+  const memberId = str(admission.member_id);
+  const allMembers = await rows("SELECT * FROM members");
+  const member = allMembers.find((m) => str(m.member_id) === memberId) || {};
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const subs = allSubs.filter((s) => str(s.member_id) === memberId);
+  subs.sort((a, b) => String(b.expiry_date || "").localeCompare(String(a.expiry_date || "")));
+  return { ok: true, admission, member, subscription: subs[0] || null };
+}
+
+async function updateMemberBatch(payload: Payload) {
+  const memberId = str(payload.memberId ?? payload.member_id);
+  const batch = str(payload.batch).trim();
+  if (!memberId) return { ok: false, message: "Member ID is required." };
+  const allMembers = await rows("SELECT * FROM members");
+  const member = allMembers.find((m) => str(m.member_id) === memberId);
+  if (!member) return { ok: false, message: "Member not found." };
+  await run("UPDATE members SET batch = ?, updated_at = ? WHERE member_id = ?", [batch, nowIst(), memberId]);
+  const ads = (await rows("SELECT * FROM admissions")).filter((a) => str(a.member_id) === memberId);
+  if (ads.length) {
+    ads.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+    await run("UPDATE admissions SET batch = ? WHERE admission_id = ?", [batch, str(ads[0].admission_id)]);
+  }
+  await appendAudit("admin", "admin", "UPDATE_MEMBER_BATCH", "Member", memberId, str(member.batch), batch, "");
+  return { ok: true, message: batch ? `Batch assigned: ${batch}.` : "Batch cleared.", batch };
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { verifyAdminToken } from "@/lib/adminAuth";
-import { applyTemplate, createTransporter, loadEmailConfigFromCms } from "@/lib/email";
+import { applyTemplate, buildUnsubscribeHtml, buildUnsubscribeText, createTransporter, loadEmailConfigFromCms } from "@/lib/email";
 
 export async function POST(request: Request) {
   try {
@@ -43,14 +43,32 @@ export async function POST(request: Request) {
 
     const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
     const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
+    const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "https://clublevelup.vercel.app";
+    const baseText = applyTemplate(String(message || ""), {});
+    const baseHtml = html ? applyTemplate(String(html), {}) : "";
+    let lastMessageId = "";
 
-    const sendResult = await transporter.sendMail({
-      from: `${fromDisplay} <${fromEmail}>`,
-      to: recipientEmails.join(","),
-      subject,
-      text: applyTemplate(String(message || ""), {}),
-      html: html ? applyTemplate(String(html), {}) : undefined,
-    });
+    for (const rawTo of recipientEmails) {
+      const to = String(rawTo || "").trim();
+      if (!to) continue;
+      const unsubUrl = `${siteUrl}/api/unsubscribe?email=${encodeURIComponent(to)}`;
+      const unsubMailto = `mailto:${fromEmail}?subject=${encodeURIComponent("Unsubscribe")}`;
+      const result = await transporter.sendMail({
+        from: `${fromDisplay} <${fromEmail}>`,
+        replyTo: fromEmail,
+        to,
+        subject,
+        text: `${baseText}${buildUnsubscribeText(to, fromEmail)}`,
+        html: baseHtml ? `${baseHtml}${buildUnsubscribeHtml(to, fromEmail)}` : undefined,
+        headers: {
+          "Auto-Submitted": "auto-generated",
+          "X-Auto-Response-Suppress": "All",
+          "List-Unsubscribe": `<${unsubMailto}>, <${unsubUrl}>`,
+          "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+        },
+      });
+      lastMessageId = result.messageId || lastMessageId;
+    }
 
     return NextResponse.json({
       ok: true,
@@ -60,7 +78,7 @@ export async function POST(request: Request) {
         audience: audienceSource || "custom",
         recipientCount: recipientEmails.length,
         subject,
-        messageId: sendResult.messageId,
+        messageId: lastMessageId,
       },
     });
   } catch (error) {

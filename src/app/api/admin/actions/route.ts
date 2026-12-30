@@ -46,6 +46,8 @@ const ALLOWED_ACTIONS = new Set([
   "getMemberPhoto",
   "updateAdmission",
   "deleteAdmission",
+  "getAdmission",
+  "updateMemberBatch",
   "listAttendance",
   "markAttendance",
   "bulkMarkAttendance",

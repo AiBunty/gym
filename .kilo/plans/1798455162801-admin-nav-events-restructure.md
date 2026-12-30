@@ -136,3 +136,63 @@ Sidebar (`AdminShell`) — left pane desktop, hamburger drawer mobile:
 - Turso tables auto-create in `ensureSchema()`; no manual migration needed. `qrcode` dependency already present.
 - Batch timings are managed in Admin → Website CMS → Batch Timings; attendance and admission forms read active timings from there (no hardcoded list beyond fallback default).
 - Attendance WhatsApp sending is manual per-row/bulk (not automatic on every mark) using the existing Evolution API integration; no WhatsApp configured → attendance still saves and shows a clear notice.
+
+---
+
+# Follow-up Round 2 — Admin PDF download, Batch assign in Pipeline, Batch-wise daily Attendance, wa.me absent WhatsApp, Transactional emails + unsubscribe everywhere
+
+> Sections 1–7 above are implemented as the baseline. This round covers the next requested improvements.
+
+## 8. Admin — Download Admission Form PDF
+- Add Turso action `getAdmission(admissionId)` (allowlist): returns the admission row + member row + latest `member_subscriptions` row for that member (for Plan/Start/Expiry/Fee/Paid/Method) + `acceptedAt`.
+- New admin route `POST /api/admin/admissions/pdf` (verify admin token, body `{ token, admissionId }`):
+  - Load admission/member/subscription via `getAdmission`; photo via `getMemberPhoto(memberId)`; published rules via `getPublishedPolicy` for `workout`, `nutrition`, `etiquette` (fallback defaults from `admissionTerms.ts`).
+  - Build same printable PDF via existing `buildAdmissionFormPdf` (`src/lib/admissionPdf.ts` — form page 1 with photo + rules pages).
+  - Return binary `application/pdf` with `Content-Disposition: attachment; filename="admission-<memberId>.pdf"`.
+- Members → Admissions table: add **Download PDF** action per row (fetch blob + trigger download, reuse same helper as export). Also add a Download PDF button inside Edit Admission modal.
+- Members pipeline card: add small **PDF** action using latest admission for the member (optional: reuse `getAdmission` or lookup by member; disable if no admission). Ensure PDF includes photo when stored; JPEG/PNG supported by pdf-lib.
+
+## 9. Members Pipeline — Assign Batch inline
+- Add Turso action `updateMemberBatch({ memberId, batch })` (allowlist): update `members.batch`, update latest admission's `batch` if exists, `updated_at`, audit log; return `{ ok, batch }`.
+- In `src/app/admin/members/page.tsx`: lift active batch list (from `/api/public/batch-timings`) into Members page state; replace static "Batch: ..." line on each pipeline card with an inline **Batch select** (options: "Not assigned" + active batches; current value `m.batch`), change handler calls `updateMemberBatch`, optimistically updates card/member list, shows message; `onClick/stopPropagation` safe. Keep Batch field in Edit Admission.
+
+## 10. Attendance — Batch-wise daily workflow (easy daily UX)
+Replace the current filter/individual-save attendance UI with a **batch-first daily sheet**:
+- Top control bar (sticky): **Date** picker (default today) + **Batch selector** (active batches from CMS; remember last chosen batch in `localStorage`; if none remembered preselect first batch). Include a short "Holiday/Sunday" banner when date is Sunday or holiday for the selected batch/all.
+- Load only members of the selected batch via `listAttendance({ date, batch, includeInactive })`. Keep "Show On Break / Discontinued" toggle optional.
+- Stage changes locally: `draftStatus: Record<memberId, "PRESENT"|"ABSENT">` initialized from loaded attendance; clicking big segmented **Present / Absent** per row updates draft only; show **unsaved changes** indicator and count. Helpers "Mark All Present" / "Mark All Absent" update draft for all non-holiday members.
+- Single primary **Save Attendance** button (fixed/sticky bottom bar on mobile, top bar on desktop) sends `bulkMarkAttendance({ date, records: draftEntries, markedBy: "admin" })` for the batch; after success reload sheet and show summary toast. Discard/reset button clears draft back to saved.
+- Batch holiday rules: members with `is_holiday` show a Holiday badge and no toggles; if Sunday/all-day holiday, banner shown and Save/All buttons disabled.
+- Keep summary cards (Present/Absent/Unmarked/Total for the batch), per-member history modal, Holidays manager (add/remove day off for All or specific batch), and nurture actions. Remove confusing "All Batches" default from main daily flow (batch is the primary selector).
+- **Absent emails on save:** existing server logic already auto-sends a random motivational email (and Evolution WhatsApp when configured) for members newly marked ABSENT in `markAttendance` / `bulkMarkAttendance` (handled in `src/app/api/admin/actions/route.ts`). Verify bulk save triggers it for every newly absent member in the batch; keep the "newly absent only" guard (no duplicate emails on re-save of unchanged absences).
+
+## 11. Absent WhatsApp button via wa.me (no API needed)
+- On every member who is/will be marked **ABSENT** in the attendance sheet, show a **WhatsApp** button that opens a new tab to:
+  `https://wa.me/<normalized-phone>?text=<encodeURIComponent(prefilledMessage)>`
+  - Normalize phone: digits only; 10-digit → prefix `91`; strip leading 0.
+  - Prefill text from `getRandomAbsentMotivation(name, date).whatsapp` (client-safe module `src/lib/attendanceMessages.ts`), randomized each click.
+  - `target="_blank" rel="noopener noreferrer"`; works on mobile (opens WhatsApp app) and desktop (WhatsApp Web). If phone missing, disable with tooltip.
+- Keep existing API-based WhatsApp send buttons/notify/nurture when Evolution is configured, but wa.me per-absent-row button must work with no API. Optionally add wa.me fallback links next to nurture results.
+
+## 12. All emails — unsubscribe link + transactional subjects/content
+- **Unsubscribe everywhere:**
+  - `sendSubmissionEmails` already adds visible unsubscribe footer + `List-Unsubscribe` / `List-Unsubscribe-Post` headers via `withEmailFooter`/`buildHeaders`; verify every formType path uses them.
+  - Add same footer (HTML + text) and headers to `sendCustomEmail` (attendance absent/nurture emails) and `sendOtpEmail`; update helper functions to accept recipient + build footer using CMS `fromEmail` and `${WEBSITE_URL}/api/unsubscribe?email=...` + mailto `Unsubscribe`.
+  - Audit `/api/admin/send-email` route (manual/campaign sender) and add unsubscribe footer + headers there too.
+- **Transactional subjects & tone audit:**
+  - Rewrite automated email subjects to neutral transactional wording (no "FREE", ALL-CAPS, excessive `!`/promotional words): e.g. trial → "Trial Booking Confirmation – Wani's Club Level Up"; lead → "Enquiry Received – ..."; admission → "Admission Confirmation – ..."; purchase → "Purchase Confirmation – ..."; event → "Event Registration Confirmed – ..."; absent/nurture → "Attendance Update – ..." / "We missed you at today's session"; keep friendly body + motivational line.
+  - Ensure plain-text + HTML present for every mail, reply-to/from consistent with CMS SMTP, and `Auto-Submitted: auto-generated` retained. Check email templates in `src/lib/email.ts` and notify texts for spammy phrasing; keep transactional.
+
+## 13. Validation for Round 2
+- `npx tsc --noEmit` and `npm run build`.
+- Admin PDF: download from Admissions row + Edit modal + pipeline; returned file opens as PDF (≥2 pages), photo embedded when uploaded, form fields on page 1, rules on page 2+.
+- Pipeline batch assign persists to Turso (members + latest admission), reflected in attendance and exports; admission without batch still editable.
+- Attendance batch UX: select date + batch → list only that batch's members; stage multiple Present/Absent, unsaved indicator, Save persists all; reload confirms statuses; absent-on-save triggers `absentNotified`/email; Sunday & batch holiday disable toggles/save; wa.me href uses `https://wa.me/<91...>?text=...` with prefilled motivational text per absent member.
+- Emails: trigger trial/lead/admission/purchase/event/absent/nurture emails and confirm HTML+text contain unsubscribe link and `List-Unsubscribe` header; subjects are transactional (no spam trigger words).
+- Clean up any test admissions/attendance/holiday rows created during validation (keep existing real members untouched).
+
+## Notes / Decisions (Round 2)
+- Batch selector is required for the daily attendance flow (preselects first batch / remembers last used); includes holiday management unchanged.
+- Absent auto-email fires only on transition into ABSENT (newly absent) for a date; manual WhatsApp via wa.me remains available per absent member.
+- wa.me is the primary instant-send path for absent members until Evolution API is connected; API-based notifications continue to work automatically when configured.
+- Admin PDF is generated on demand from current DB data + stored photo + published rules (not stored as a file).

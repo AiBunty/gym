@@ -72,16 +72,21 @@ export async function sendCustomEmail(args: {
     const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
     const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
     if (!args.to?.trim()) return { ok: false, skipped: true, error: "No recipient email." };
+    const recipient = args.to.trim();
+    const unsubUrl = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipient)}`;
+    const unsubMailto = `mailto:${fromEmail}?subject=${encodeURIComponent("Unsubscribe")}`;
     await transporter.sendMail({
       from: `${fromDisplay} <${fromEmail}>`,
       replyTo: fromEmail,
-      to: args.to,
+      to: recipient,
       subject: args.subject,
-      html: args.html,
-      text: args.text,
+      html: `${args.html}${buildUnsubscribeHtml(recipient, fromEmail)}`,
+      text: `${args.text}${buildUnsubscribeText(recipient, fromEmail)}`,
       headers: {
         "Auto-Submitted": "auto-generated",
         "X-Auto-Response-Suppress": "All",
+        "List-Unsubscribe": `<${unsubMailto}>, <${unsubUrl}>`,
+        "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
       },
     });
     return { ok: true };
@@ -95,14 +100,22 @@ export async function sendOtpEmail(to: string, otp: string, purpose = "Admin Log
   const transporter = await createTransporter(emailSettings);
   const fromDisplay = emailSettings.fromName?.trim() || "Wani's Club Level Up";
   const fromEmail = emailSettings.fromEmail?.trim() || emailSettings.user;
+  const recipient = to.trim();
+  const unsubUrl = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipient)}`;
+  const unsubMailto = `mailto:${fromEmail}?subject=${encodeURIComponent("Unsubscribe")}`;
   await transporter.sendMail({
     from: `${fromDisplay} <${fromEmail}>`,
     replyTo: fromEmail,
-    to,
+    to: recipient,
     subject: `Your ${purpose} OTP - Wani's Club Level Up`,
-    text: `Your one-time password is: ${otp}\nIt expires in 5 minutes. Do not share this code with anyone.`,
-    html: `<div style="font-family:Arial,sans-serif;background:#0a0a0a;padding:24px"><div style="max-width:520px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden"><div style="padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700">Wani's Club Level Up</div><div style="padding:20px;color:#e4e4e7"><p style="margin:0 0 8px 0">Your one-time password for ${purpose}:</p><p style="margin:0 0 12px 0;font-size:28px;font-weight:800;letter-spacing:6px;color:#ff9f43">${otp}</p><p style="margin:0;color:#a1a1aa;font-size:12px">It expires in 5 minutes. Do not share this code with anyone.</p></div></div></div>`,
-    headers: { "Auto-Submitted": "auto-generated", "X-Auto-Response-Suppress": "All" },
+    text: `Your one-time password is: ${otp}\nIt expires in 5 minutes. Do not share this code with anyone.${buildUnsubscribeText(recipient, fromEmail)}`,
+    html: `<div style="font-family:Arial,sans-serif;background:#0a0a0a;padding:24px"><div style="max-width:520px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden"><div style="padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700">Wani's Club Level Up</div><div style="padding:20px;color:#e4e4e7"><p style="margin:0 0 8px 0">Your one-time password for ${purpose}:</p><p style="margin:0 0 12px 0;font-size:28px;font-weight:800;letter-spacing:6px;color:#ff9f43">${otp}</p><p style="margin:0;color:#a1a1aa;font-size:12px">It expires in 5 minutes. Do not share this code with anyone.</p>${buildUnsubscribeHtml(recipient, fromEmail)}</div></div></div>`,
+    headers: {
+      "Auto-Submitted": "auto-generated",
+      "X-Auto-Response-Suppress": "All",
+      "List-Unsubscribe": `<${unsubMailto}>, <${unsubUrl}>`,
+      "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+    },
   });
   return { ok: true, message: "OTP email sent." };
 }
@@ -138,7 +151,7 @@ const WHATSAPP_URL = `https://wa.me/${CONTACT_PHONE_E164}?text=${encodeURICompon
   "Hi Coach Sayali Wani, I have a query about Wani's Club Level Up."
 )}`;
 const CALL_URL = `tel:+${CONTACT_PHONE_E164}`;
-const WEBSITE_URL = process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "https://wanisclublevelup.vercel.app";
+const WEBSITE_URL = process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "https://clublevelup.vercel.app";
 const LOCATION_URL =
   "https://www.google.com/maps/search/?api=1&query=Wani%27s+Club+Level+Up+Nashik";
 
@@ -172,7 +185,7 @@ function buildProfessionalSignatureText(): string {
   return `\n\n---\n${COACH_NAME}\n${CLUB_NAME}\nWebsite: ${WEBSITE_URL}\nLocation: ${LOCATION_URL}\nPhone: ${CONTACT_PHONE_DISPLAY}\nWhatsApp: ${WHATSAPP_URL}\nCall: ${CALL_URL}`;
 }
 
-function buildUnsubscribeHtml(recipientEmail: string, mailtoEmail: string): string {
+export function buildUnsubscribeHtml(recipientEmail: string, mailtoEmail: string): string {
   const url = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipientEmail)}`;
   const mailto = `mailto:${mailtoEmail}?subject=${encodeURIComponent("Unsubscribe")}&body=${encodeURIComponent("Please unsubscribe me from these emails.")}`;
   return `<div style="margin-top:14px;padding-top:12px;border-top:1px solid #27272a;color:#71717a;font-size:11px;line-height:1.6;font-family:Arial,sans-serif">
@@ -181,7 +194,7 @@ function buildUnsubscribeHtml(recipientEmail: string, mailtoEmail: string): stri
   </div>`;
 }
 
-function buildUnsubscribeText(recipientEmail: string, mailtoEmail: string): string {
+export function buildUnsubscribeText(recipientEmail: string, mailtoEmail: string): string {
   const url = `${WEBSITE_URL}/api/unsubscribe?email=${encodeURIComponent(recipientEmail)}`;
   return `\n\nYou are receiving this email because you contacted or enquired with ${CLUB_NAME}.\nDon't want these emails? Unsubscribe: ${url} or reply with "UNSUBSCRIBE".\nContact: ${mailtoEmail}`;
 }
@@ -222,7 +235,7 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
 
   if (formType === "lead") {
     return {
-      userSubject: "We received your enquiry - Wani's Club Level Up",
+      userSubject: "Enquiry Received - Wani's Club Level Up",
       userText:
         "Hi {{name}}, thank you for reaching out to Wani's Club Level Up. We have received your enquiry and our team will contact you shortly. Goal: {{goal}}. Message: {{notes}}.",
       userHtml:
@@ -237,7 +250,7 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
 
   if (formType === "admission") {
     return {
-      userSubject: "Your Membership Admission Confirmation - Wani's Club Level Up",
+      userSubject: "Admission Confirmation - Wani's Club Level Up",
       userText:
         "Hi {{name}}, welcome to Wani's Club Level Up! Your admission is confirmed. Plan: {{planName}}. Start: {{startDate}}. Expiry: {{endDate}}. Our team will guide you further. Your admission form PDF and photo copy are attached.",
       userHtml:
@@ -252,7 +265,7 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
 
   if (formType === "event") {
     return {
-      userSubject: "Your Event Registration is Confirmed - Wani's Club Level Up",
+      userSubject: "Event Registration Confirmation - Wani's Club Level Up",
       userText:
         "Hi {{name}}, your registration for {{planName}} is confirmed! Date & Time: {{startDate}}. Amount: Rs {{planPrice}}. {{notes}}. See you there!",
       userHtml:
@@ -266,7 +279,7 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
 
   if (formType === "purchase") {
     return {
-      userSubject: "Your Membership Purchase Confirmation - Wani's Club Level Up",
+      userSubject: "Purchase Confirmation - Wani's Club Level Up",
       userText:
         "Hi {{name}}, thank you for your purchase at Wani's Club Level Up. Plan: {{planName}}. Amount: Rs {{planPrice}}. Valid till: {{endDate}}. Invoice: {{notes}}.",
       userHtml:
@@ -281,12 +294,12 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
 
   if (formType === "trial") {
     return {
-      userSubject: "Your 2-Day Trial + Complimentary Shake is Confirmed - Wani's Club Level Up",
+      userSubject: "Trial Booking Confirmation - Wani's Club Level Up",
       userText:
-        "Hi {{name}}, your 2-Day Trial request is received. Offer included: 1 complimentary shake. Preferred batch: {{batch}}. Our team will contact you shortly.",
+        "Hi {{name}}, your 2-Day Trial request is received. Preferred batch: {{batch}}. Our team will contact you shortly.",
       userHtml:
         "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">Wani's Club Level Up</div><div style=\"padding:20px;color:#e4e4e7\"><h2 style=\"margin:0 0 10px 0;color:#fff\">Hi {{name}}, trial request confirmed</h2><p style=\"margin:0 0 8px 0\">Preferred batch: <b>{{batch}}</b></p><p style=\"margin:0 0 8px 0\">Goal: {{goal}}</p><p style=\"margin:0 0 8px 0\"><b>Bonus Offer:</b> 1 Complimentary Shake included.</p><p style=\"margin:0;color:#a1a1aa\">Our team will call you shortly with next steps.</p></div></div></div>",
-      adminSubject: "New Trial Form Submission - {{name}}",
+      adminSubject: "New Trial Booking - {{name}}",
       adminText:
         "New trial submission: {{name}} | {{email}} | {{phone}} | Batch: {{batch}} | Goal: {{goal}} | Offer: 1 Complimentary Shake | {{submittedAt}}",
       adminHtml:

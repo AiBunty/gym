@@ -80,8 +80,13 @@ export default function AdminMembersPage() {
   const [packages, setPackages] = useState<Pkg[]>([]);
   const [showAdmission, setShowAdmission] = useState(false);
   const [showSubscription, setShowSubscription] = useState(false);
+  const [batches, setBatches] = useState<string[]>([]);
   const [editingAdmission, setEditingAdmission] = useState<Record<string, unknown> | null>(null);
   const [qrMember, setQrMember] = useState<{ id: string; name: string } | null>(null);
+
+  useEffect(() => {
+    fetch("/api/public/batch-timings").then((r) => r.json()).then((d) => { if (Array.isArray(d?.batches)) setBatches(d.batches); }).catch(() => {});
+  }, []);
   const [exportPipeline, setExportPipeline] = useState("");
   const [exportType, setExportType] = useState<"members" | "admissions" | "subscriptions">("members");
   const [exporting, setExporting] = useState(false);
@@ -178,6 +183,40 @@ export default function AdminMembersPage() {
       setMessage("Export failed.");
     } finally {
       setExporting(false);
+    }
+  };
+
+  const assignBatch = async (memberId: string, batch: string) => {
+    setMembers((prev) => prev.map((m) => (m.member_id === memberId ? { ...m, batch } : m)));
+    const d = await adminAction(token, "updateMemberBatch", { memberId, batch });
+    setMessage(d.message || (d.ok ? "Batch updated." : "Failed to update batch."));
+    if (d.ok === false) loadAll(token);
+  };
+
+  const downloadPdf = async (params: { admissionId?: string; memberId?: string }) => {
+    setMessage("");
+    try {
+      const res = await fetch("/api/admin/admissions/pdf", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, ...params }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        setMessage(d?.message || "PDF download failed.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `admission-${params.memberId || params.admissionId}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      setMessage("PDF download failed.");
     }
   };
 
@@ -334,7 +373,20 @@ export default function AdminMembersPage() {
                       >
                         <p className="font-semibold text-white">{m.full_name}</p>
                         <p className="text-xs text-zinc-400">{m.member_id} · {m.mobile} {m.email ? `· ${m.email}` : ""}</p>
-                        <p className="mt-1 text-[11px] text-zinc-400">Batch: <span className="text-zinc-200">{m.batch || "Not assigned"}</span></p>
+                        <div className="mt-1 flex items-center gap-2">
+                          <label className="text-[11px] text-zinc-400">Batch</label>
+                          <select
+                            value={m.batch || ""}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => assignBatch(m.member_id, e.target.value)}
+                            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-200"
+                          >
+                            <option value="">Not assigned</option>
+                            {Array.from(new Set([...(m.batch ? [m.batch] : []), ...batches])).map((b) => (
+                              <option key={b} value={b}>{b}</option>
+                            ))}
+                          </select>
+                        </div>
                         {m.plan_name ? (
                           <div className="mt-2 space-y-1 text-xs text-zinc-400">
                             <p>Plan: <span className="text-zinc-200">{m.plan_name}</span></p>
@@ -347,6 +399,7 @@ export default function AdminMembersPage() {
                           <p className="mt-2 inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300"><CalendarClock size={11} /> {m.days_left} days left</p>
                         ) : null}
                         <div className="mt-2 flex items-center justify-end gap-2">
+                          <button onClick={() => downloadPdf({ memberId: m.member_id })} className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">PDF</button>
                           <button onClick={() => setQrMember({ id: m.member_id, name: m.full_name })} className="rounded-lg border border-zinc-700 px-2 py-1 text-[11px] text-zinc-200">QR</button>
                           <select
                             value={m.pipeline_status}
@@ -383,6 +436,7 @@ export default function AdminMembersPage() {
                     <td className="p-3">{String(a.admission_date)}</td>
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1">
+                        <button onClick={() => downloadPdf({ admissionId: String(a.admission_id) })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">PDF</button>
                         <button onClick={() => setEditingAdmission(a)} className="rounded-lg bg-zinc-800 px-2 py-1 text-xs font-semibold text-zinc-200">Edit</button>
                         <button onClick={() => setQrMember({ id: String(a.member_id), name: String(a.full_name) })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">QR</button>
                         <button onClick={() => removeAdmission(String(a.admission_id))} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Delete</button>
@@ -454,6 +508,7 @@ export default function AdminMembersPage() {
           admission={editingAdmission}
           onClose={() => setEditingAdmission(null)}
           onSaved={() => { setEditingAdmission(null); loadAll(token); }}
+          onDownloadPdf={() => downloadPdf({ admissionId: String(editingAdmission.admission_id) })}
         />
       )}
       {qrMember && <MemberQRModal member={qrMember} onClose={() => setQrMember(null)} />}
@@ -497,7 +552,7 @@ function MemberQRModal({ member, onClose }: { member: { id: string; name: string
   );
 }
 
-function EditAdmissionModal({ token, admission, onClose, onSaved }: { token: string; admission: Record<string, unknown>; onClose: () => void; onSaved: () => void }) {
+function EditAdmissionModal({ token, admission, onClose, onSaved, onDownloadPdf }: { token: string; admission: Record<string, unknown>; onClose: () => void; onSaved: () => void; onDownloadPdf?: () => void }) {
   const admissionId = String(admission.admission_id || "");
   const memberId = String(admission.member_id || "");
   const [form, setForm] = useState({
@@ -627,6 +682,7 @@ function EditAdmissionModal({ token, admission, onClose, onSaved }: { token: str
 
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
         <div className="mt-4 flex justify-end gap-2">
+          {onDownloadPdf ? <button onClick={onDownloadPdf} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-200">Download PDF</button> : null}
           <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Cancel</button>
           <button onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60">
             {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Saving..." : "Save Changes"}
