@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import AdminInstallApp from "@/components/AdminInstallApp";
 import {
   Loader2, RefreshCw, Globe, Mail, QrCode, CalendarDays, Filter, Users, UserCheck, ClipboardList, MessageCircle, Phone,
 } from "lucide-react";
@@ -79,9 +80,12 @@ export default function AdminDashboardPage() {
             <h1 className="font-display text-3xl uppercase tracking-wide text-brand-orange">Dashboard</h1>
             <p className="text-sm text-zinc-400">Overview of Wani&apos;s Club Level Up admin.</p>
           </div>
-          <button onClick={() => load(token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
-            {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <AdminInstallApp className="inline-flex items-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-4 py-2 text-sm font-semibold text-brand-orange hover:bg-brand-orange/20" />
+            <button onClick={() => load(token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
+              {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh
+            </button>
+          </div>
         </header>
 
         {message ? <div className="rounded-xl border border-brand-orange/40 bg-brand-orange/10 px-4 py-2 text-sm text-brand-orange">{message}</div> : null}

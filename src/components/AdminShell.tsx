@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
@@ -18,11 +18,23 @@ import {
   Mail,
   CalendarDays,
   UserCheck,
-  BarChart3,
   Phone,
+  ChevronDown,
+  ChevronRight,
+  type LucideIcon,
 } from "lucide-react";
+import AdminInstallApp from "@/components/AdminInstallApp";
 
-const NAV = [
+type NavChild = { href: string; label: string; exact?: boolean };
+type NavItem = {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  exact?: boolean;
+  children?: NavChild[];
+};
+
+const NAV: NavItem[] = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/website", label: "Website CMS", icon: Globe },
   { href: "/admin/email", label: "Email Settings", icon: Mail },
@@ -31,9 +43,32 @@ const NAV = [
   { href: "/admin/crm", label: "Lead CRM", icon: Filter },
   { href: "/admin/members", label: "Members", icon: Users },
   { href: "/admin/followup", label: "Follow Up", icon: Phone },
-  { href: "/admin/attendance", label: "Attendance", icon: UserCheck, exact: true },
-  { href: "/admin/attendance/report", label: "Attendance Report", icon: BarChart3 },
-  { href: "/admin/operations", label: "Operations Center", icon: ClipboardList },
+  {
+    href: "/admin/attendance",
+    label: "Attendance",
+    icon: UserCheck,
+    children: [
+      { href: "/admin/attendance", label: "Daily Attendance", exact: true },
+      { href: "/admin/attendance/report", label: "Monthly Report", exact: true },
+    ],
+  },
+  {
+    href: "/admin/operations",
+    label: "Operations Center",
+    icon: ClipboardList,
+    children: [
+      { href: "/admin/operations", label: "Overview", exact: true },
+      { href: "/admin/operations/trial", label: "Trial Users", exact: true },
+      { href: "/admin/operations/payment", label: "Payment Users", exact: true },
+      { href: "/admin/operations/pt-leads", label: "PT Leads", exact: true },
+      { href: "/admin/operations/reports", label: "Reports", exact: true },
+      { href: "/admin/operations/lap-reports", label: "LAP Reports", exact: true },
+      { href: "/admin/operations/shake-approvals", label: "Shake Approvals", exact: true },
+      { href: "/admin/operations/packages", label: "Packages", exact: true },
+      { href: "/admin/operations/rules", label: "Rules", exact: true },
+      { href: "/admin/operations/audit", label: "Audit Logs", exact: true },
+    ],
+  },
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 
@@ -41,31 +76,85 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   const pathname = usePathname() || "";
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const logout = () => {
     localStorage.removeItem("admin_token");
     router.push("/admin-login");
   };
 
-  const isActive = (href: string, exact?: boolean) => (exact ? pathname === href : pathname === href || pathname.startsWith(href + "/"));
+  const isActive = (href: string, exact?: boolean) =>
+    exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
+
+  useEffect(() => {
+    setOpenGroups((prev) => {
+      const next = { ...prev };
+      for (const item of NAV) {
+        if (item.children && item.children.some((c) => isActive(c.href, c.exact))) {
+          next[item.href] = true;
+        }
+      }
+      return next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pathname]);
 
   const NavList = ({ onNavigate }: { onNavigate?: () => void }) => (
-    <nav className="flex flex-1 flex-col gap-1">
+    <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
       {NAV.map((item) => {
         const Icon = item.icon;
-        const active = isActive(item.href, item.exact);
+        if (!item.children) {
+          const active = isActive(item.href, item.exact);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              onClick={onNavigate}
+              className={`flex items-center gap-3 rounded-xl border-l-2 px-3 py-2.5 text-sm font-semibold transition ${
+                active ? "border-brand-orange bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-900 hover:text-white"
+              }`}
+            >
+              <Icon size={18} />
+              {item.label}
+            </Link>
+          );
+        }
+        const groupActive = item.children.some((c) => isActive(c.href, c.exact));
+        const isOpen = Boolean(openGroups[item.href]);
         return (
-          <Link
-            key={item.href}
-            href={item.href}
-            onClick={onNavigate}
-            className={`flex items-center gap-3 rounded-xl border-l-2 px-3 py-2.5 text-sm font-semibold transition ${
-              active ? "border-brand-orange bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-900 hover:text-white"
-            }`}
-          >
-            <Icon size={18} />
-            {item.label}
-          </Link>
+          <div key={item.href}>
+            <button
+              type="button"
+              onClick={() => setOpenGroups((prev) => ({ ...prev, [item.href]: !isOpen }))}
+              className={`flex w-full items-center gap-3 rounded-xl border-l-2 px-3 py-2.5 text-sm font-semibold transition ${
+                groupActive ? "border-brand-orange bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-900 hover:text-white"
+              }`}
+              aria-expanded={isOpen}
+            >
+              <Icon size={18} />
+              <span className="flex-1 text-left">{item.label}</span>
+              {isOpen ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+            </button>
+            {isOpen ? (
+              <div className="mt-1 ml-4 space-y-0.5 border-l border-zinc-800 pl-3">
+                {item.children.map((child) => {
+                  const childActive = isActive(child.href, child.exact);
+                  return (
+                    <Link
+                      key={child.href}
+                      href={child.href}
+                      onClick={onNavigate}
+                      className={`block rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        childActive ? "bg-brand-orange/10 text-brand-orange" : "text-zinc-200 hover:bg-zinc-900 hover:text-white"
+                      }`}
+                    >
+                      {child.label}
+                    </Link>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
         );
       })}
     </nav>
@@ -81,6 +170,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </Link>
         <NavList />
         <div className="mt-4 border-t border-zinc-800 pt-4">
+          <AdminInstallApp className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-3 py-2 text-xs font-semibold text-brand-orange hover:bg-brand-orange/20" />
           <a href="/" target="_blank" rel="noreferrer" className="mb-2 block rounded-xl px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-900 hover:text-white">
             View Website ↗
           </a>
@@ -114,6 +204,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </div>
             <NavList onNavigate={() => setOpen(false)} />
             <div className="mt-4 border-t border-zinc-800 pt-4">
+              <AdminInstallApp className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-3 py-2 text-xs font-semibold text-brand-orange hover:bg-brand-orange/20" />
               <button onClick={logout} className="flex w-full items-center gap-2 rounded-xl bg-red-600/80 px-3 py-2.5 text-sm font-semibold text-white">
                 <LogOut size={16} /> Logout
               </button>
