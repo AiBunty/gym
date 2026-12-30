@@ -18,6 +18,7 @@ import {
   Mail,
   CalendarDays,
   UserCheck,
+  BarChart3,
 } from "lucide-react";
 
 const NAV = [
@@ -28,7 +29,8 @@ const NAV = [
   { href: "/admin/events", label: "Events", icon: CalendarDays },
   { href: "/admin/crm", label: "Lead CRM", icon: Filter },
   { href: "/admin/members", label: "Members", icon: Users },
-  { href: "/admin/attendance", label: "Attendance", icon: UserCheck },
+  { href: "/admin/attendance", label: "Attendance", icon: UserCheck, exact: true },
+  { href: "/admin/attendance/report", label: "Attendance Report", icon: BarChart3 },
   { href: "/admin/operations", label: "Operations Center", icon: ClipboardList },
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];

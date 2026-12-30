@@ -53,6 +53,7 @@ const ALLOWED_ACTIONS = new Set([
   "bulkMarkAttendance",
   "getAttendanceSummary",
   "getAttendanceHistory",
+  "getMonthlyAttendanceReport",
   "addHoliday",
   "listHolidays",
   "removeHoliday",

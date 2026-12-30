@@ -772,6 +772,8 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await getAttendanceSummary(payload) };
       case "getAttendanceHistory":
         return { ok: true, status: 200, data: await getAttendanceHistory(payload) };
+      case "getMonthlyAttendanceReport":
+        return { ok: true, status: 200, data: await getMonthlyAttendanceReport(payload) };
       case "addHoliday":
         return { ok: true, status: 200, data: await addHoliday(payload) };
       case "listHolidays":
@@ -2321,4 +2323,65 @@ async function updateMemberBatch(payload: Payload) {
   }
   await appendAudit("admin", "admin", "UPDATE_MEMBER_BATCH", "Member", memberId, str(member.batch), batch, "");
   return { ok: true, message: batch ? `Batch assigned: ${batch}.` : "Batch cleared.", batch };
+}
+
+async function getMonthlyAttendanceReport(payload: Payload) {
+  const month = str(payload.month || todayIst().slice(0, 7)).trim();
+  if (!/^\d{4}-\d{2}$/.test(month)) return { ok: false, message: "Month must be in YYYY-MM format." };
+  const batchFilter = str(payload.batch || "").trim();
+  const includeInactive = payload.includeInactive === true || str(payload.includeInactive).toLowerCase() === "true";
+  const members = await rows("SELECT * FROM members");
+  const admissions = await rows("SELECT * FROM admissions");
+  const attendance = await rows("SELECT * FROM member_attendance");
+  const admByMember: Record<string, Record<string, unknown>> = {};
+  for (const a of admissions) {
+    const k = str(a.member_id);
+    if (!admByMember[k] || str(a.created_at || "") > str(admByMember[k].created_at || "")) admByMember[k] = a;
+  }
+  const monthAtt = attendance.filter((a) => str(a.attendance_date).startsWith(month));
+  const attByMember: Record<string, { present: number; absent: number }> = {};
+  for (const a of monthAtt) {
+    const k = str(a.member_id);
+    if (!attByMember[k]) attByMember[k] = { present: 0, absent: 0 };
+    const st = str(a.status).toUpperCase();
+    if (st === "PRESENT") attByMember[k].present++;
+    else if (st === "ABSENT") attByMember[k].absent++;
+  }
+  const result = [];
+  for (const m of members) {
+    const memberId = str(m.member_id);
+    const pipeline = normalizePipelineStage(m.member_status);
+    if (!includeInactive && pipeline !== "ACTIVE") continue;
+    const adm = admByMember[memberId] || {};
+    const batch = str(m.batch || adm.batch || "");
+    if (batchFilter && batch !== batchFilter) continue;
+    const counts = attByMember[memberId] || { present: 0, absent: 0 };
+    const total = counts.present + counts.absent;
+    const percent = total > 0 ? Math.round((counts.present / total) * 100) : 0;
+    result.push({
+      member_id: memberId,
+      full_name: str(m.full_name),
+      mobile: str(m.mobile),
+      email: str(m.email),
+      batch,
+      pipeline_status: pipeline,
+      present: counts.present,
+      absent: counts.absent,
+      total_marked: total,
+      attendance_percent: percent,
+    });
+  }
+  result.sort((a, b) => String(a.batch || "").localeCompare(String(b.batch || "")) || String(a.full_name).localeCompare(String(b.full_name)));
+  const sumPresent = result.reduce((s, r) => s + r.present, 0);
+  const sumAbsent = result.reduce((s, r) => s + r.absent, 0);
+  const markedRows = result.filter((r) => r.total_marked > 0);
+  const avgPercent = markedRows.length ? Math.round(markedRows.reduce((s, r) => s + r.attendance_percent, 0) / markedRows.length) : 0;
+  return {
+    ok: true,
+    month,
+    batch: batchFilter,
+    includeInactive,
+    members: result,
+    summary: { totalMembers: result.length, totalPresent: sumPresent, totalAbsent: sumAbsent, averagePercent: avgPercent },
+  };
 }
