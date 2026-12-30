@@ -13,6 +13,7 @@ type MemberRow = {
   email: string;
   joining_date: string;
   fitness_goal: string;
+  batch?: string;
   pipeline_status: PipelineKey;
   emergency_contact_name: string;
   emergency_contact_phone: string;
@@ -82,6 +83,7 @@ export default function AdminMembersPage() {
   const [editingAdmission, setEditingAdmission] = useState<Record<string, unknown> | null>(null);
   const [qrMember, setQrMember] = useState<{ id: string; name: string } | null>(null);
   const [exportPipeline, setExportPipeline] = useState("");
+  const [exportType, setExportType] = useState<"members" | "admissions" | "subscriptions">("members");
   const [exporting, setExporting] = useState(false);
   const [dragOver, setDragOver] = useState<PipelineKey | null>(null);
   const [search, setSearch] = useState("");
@@ -145,11 +147,12 @@ export default function AdminMembersPage() {
 
   const exportExcel = async () => {
     setExporting(true);
+    setMessage("");
     try {
       const res = await fetch("/api/admin/members-export", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, pipeline: exportPipeline || undefined }),
+        body: JSON.stringify({ token, type: exportType, pipeline: exportType === "members" ? exportPipeline || undefined : undefined }),
       });
       if (!res.ok) {
         setMessage("Export failed.");
@@ -159,11 +162,18 @@ export default function AdminMembersPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `registered-members-${exportPipeline ? exportPipeline.toLowerCase() + "-" : ""}${new Date().toISOString().slice(0, 10)}.xls`;
+      const label =
+        exportType === "admissions"
+          ? "admissions"
+          : exportType === "subscriptions"
+            ? "member-subscriptions"
+            : `registered-members${exportPipeline ? "-" + exportPipeline.toLowerCase() : ""}`;
+      a.download = `${label}-${new Date().toISOString().slice(0, 10)}.xls`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setMessage("Export downloaded.");
     } catch {
       setMessage("Export failed.");
     } finally {
@@ -232,8 +242,6 @@ export default function AdminMembersPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search members..." className="rounded-xl border border-zinc-700 bg-black px-3 py-2 text-sm text-white outline-none focus:border-brand-orange" />
-            <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
-            <a href="/admin/whatsapp" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">WhatsApp</a>
             <button onClick={() => loadAll(token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Refresh
             </button>
@@ -263,7 +271,7 @@ export default function AdminMembersPage() {
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
           <div className="flex flex-wrap gap-2">
             {tabs.map((t) => (
-              <button key={t.id} onClick={() => setTab(t.id)} className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${tab === t.id ? "bg-brand-orange text-black" : "text-zinc-300 hover:bg-zinc-800"}`}>
+              <button key={t.id} onClick={() => setTab(t.id)} className={`rounded-xl border px-4 py-2 text-sm font-semibold transition ${tab === t.id ? "border-brand-orange/60 bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-800 hover:text-white"}`}>
                 {t.label}
               </button>
             ))}
@@ -275,14 +283,19 @@ export default function AdminMembersPage() {
             <button onClick={() => setShowSubscription(true)} className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">
               <Plus size={16} /> Add Subscription
             </button>
-            <select value={exportPipeline} onChange={(e) => setExportPipeline(e.target.value)} className="rounded-xl border border-zinc-700 bg-black px-2 py-2 text-sm text-white">
+            <select value={exportType} onChange={(e) => setExportType(e.target.value as "members" | "admissions" | "subscriptions")} className="rounded-xl border border-zinc-700 bg-black px-2 py-2 text-sm text-white">
+              <option value="members">Members</option>
+              <option value="admissions">Admissions</option>
+              <option value="subscriptions">Subscriptions &amp; Fees</option>
+            </select>
+            <select value={exportPipeline} onChange={(e) => setExportPipeline(e.target.value)} disabled={exportType !== "members"} className="rounded-xl border border-zinc-700 bg-black px-2 py-2 text-sm text-white disabled:opacity-50">
               <option value="">All Pipelines</option>
               <option value="ACTIVE">Active</option>
               <option value="ON_BREAK">On Break</option>
               <option value="DISCONTINUED">Discontinued</option>
             </select>
             <button onClick={exportExcel} disabled={exporting} className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800 disabled:opacity-60">
-              {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Export
+              {exporting ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />} Export Excel
             </button>
           </div>
         </div>
@@ -321,6 +334,7 @@ export default function AdminMembersPage() {
                       >
                         <p className="font-semibold text-white">{m.full_name}</p>
                         <p className="text-xs text-zinc-400">{m.member_id} · {m.mobile} {m.email ? `· ${m.email}` : ""}</p>
+                        <p className="mt-1 text-[11px] text-zinc-400">Batch: <span className="text-zinc-200">{m.batch || "Not assigned"}</span></p>
                         {m.plan_name ? (
                           <div className="mt-2 space-y-1 text-xs text-zinc-400">
                             <p>Plan: <span className="text-zinc-200">{m.plan_name}</span></p>
@@ -355,7 +369,7 @@ export default function AdminMembersPage() {
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">Admission</th><th className="p-3">Member</th><th className="p-3">Mobile</th><th className="p-3">Emergency</th><th className="p-3">Liability</th><th className="p-3">Date</th><th className="p-3">Actions</th></tr>
+                <tr><th className="p-3">Admission</th><th className="p-3">Member</th><th className="p-3">Mobile</th><th className="p-3">Batch</th><th className="p-3">Emergency</th><th className="p-3">Liability</th><th className="p-3">Date</th><th className="p-3">Actions</th></tr>
               </thead>
               <tbody>
                 {admissions.map((a) => (
@@ -363,6 +377,7 @@ export default function AdminMembersPage() {
                     <td className="p-3">{String(a.admission_id)}</td>
                     <td className="p-3">{String(a.full_name)} ({String(a.member_id)})</td>
                     <td className="p-3">{String(a.mobile)}</td>
+                    <td className="p-3">{String(a.batch || "—")}</td>
                     <td className="p-3">{String(a.emergency_contact_name)} · {String(a.emergency_contact_phone)}</td>
                     <td className="p-3">{String(a.liability_accepted) === "true" ? "Accepted" : "—"}</td>
                     <td className="p-3">{String(a.admission_date)}</td>
@@ -494,11 +509,16 @@ function EditAdmissionModal({ token, admission, onClose, onSaved }: { token: str
     address: String(admission.address || ""),
     fitnessGoal: String(admission.fitness_goal || "General Fitness"),
     joiningDate: String(admission.joining_date || ""),
+    batch: String(admission.batch || ""),
     emergencyContactName: String(admission.emergency_contact_name || ""),
     emergencyContactPhone: String(admission.emergency_contact_phone || ""),
     emergencyContactRelation: String(admission.emergency_contact_relation || ""),
     healthInfo: String(admission.health_info || ""),
   });
+  const [batches, setBatches] = useState<string[]>([]);
+  useEffect(() => {
+    fetch("/api/public/batch-timings").then((r) => r.json()).then((d) => { if (Array.isArray(d?.batches)) setBatches(d.batches); }).catch(() => {});
+  }, []);
   const [photoPreview, setPhotoPreview] = useState("");
   const [newPhoto, setNewPhoto] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -568,6 +588,12 @@ function EditAdmissionModal({ token, admission, onClose, onSaved }: { token: str
           <div><label className={labelCls}>Date of Birth</label><input type="date" value={form.dob} onChange={(e) => setForm({ ...form, dob: e.target.value })} className={fieldCls} /></div>
           <div><label className={labelCls}>Gender</label><input value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })} className={fieldCls} /></div>
           <div><label className={labelCls}>Joining Date</label><input type="date" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} className={fieldCls} /></div>
+          <div><label className={labelCls}>Batch Timing</label>
+            <select value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} className={fieldCls}>
+              <option value="">No batch selected</option>
+              {batches.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
           <div className="sm:col-span-2"><label className={labelCls}>Address</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={fieldCls} /></div>
           <div className="sm:col-span-2"><label className={labelCls}>Fitness Goal</label>
             <select value={form.fitnessGoal} onChange={(e) => setForm({ ...form, fitnessGoal: e.target.value })} className={fieldCls}>
@@ -629,8 +655,12 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
     fullName: "", mobile: "", email: "", dob: "", gender: "", address: "", fitnessGoal: "General Fitness",
-    joiningDate: today, emergencyContactName: "", emergencyContactPhone: "", emergencyContactRelation: "", healthInfo: "",
+    joiningDate: today, batch: "", emergencyContactName: "", emergencyContactPhone: "", emergencyContactRelation: "", healthInfo: "",
   });
+  const [batches, setBatches] = useState<string[]>([]);
+  useEffect(() => {
+    fetch("/api/public/batch-timings").then((r) => r.json()).then((d) => { if (Array.isArray(d?.batches)) setBatches(d.batches); }).catch(() => {});
+  }, []);
   const [packageId, setPackageId] = useState("");
   const [startDate, setStartDate] = useState(today);
   const [feeAmount, setFeeAmount] = useState("");
@@ -668,6 +698,7 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
     setError("");
     if (!form.fullName.trim()) return setError("Full name is required.");
     if (!form.mobile.trim()) return setError("Mobile number is required.");
+    if (!form.batch.trim()) return setError("Please select a batch timing.");
     if (!form.emergencyContactName.trim() || !form.emergencyContactPhone.trim()) return setError("Emergency contact name and phone are required.");
     if (!liability) return setError("Liability waiver acceptance is required.");
     if (!photoFile) return setError("Please upload the member photo.");
@@ -733,6 +764,12 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
             </select>
           </div>
           <div><label className={labelCls}>Joining Date</label><input value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} type="date" className={fieldCls} /></div>
+          <div><label className={labelCls}>Batch Timing *</label>
+            <select required value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} className={fieldCls}>
+              <option value="">Select batch timing</option>
+              {batches.map((b) => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
           <div className="sm:col-span-2"><label className={labelCls}>Address</label><input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Residential address" className={fieldCls} /></div>
           <div className="sm:col-span-2"><label className={labelCls}>Fitness Goal</label>
             <select value={form.fitnessGoal} onChange={(e) => setForm({ ...form, fitnessGoal: e.target.value })} className={fieldCls}>

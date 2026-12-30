@@ -161,6 +161,22 @@ body {
   color: var(--theme-text-muted) !important;
 }
 
+/* Admin shell always uses dark palette regardless of selected site theme */
+.admin-shell {
+  --theme-bg-page: #050505;
+  --theme-text-primary: #ffffff;
+  --theme-text-muted: #a1a1aa;
+  --theme-bg-black: #000000;
+  --theme-bg-black-soft: rgba(0, 0, 0, 0.2);
+  --theme-surface-950: #09090b;
+  --theme-surface-900: #18181b;
+  --theme-surface-900-soft: rgba(24, 24, 27, 0.3);
+  --theme-surface-800: #27272a;
+  --theme-surface-700: #3f3f46;
+  --theme-border-800: #27272a;
+  --theme-border-900: #18181b;
+}
+
 html[data-theme="light"] .lap-card-title {
   color: #000000 !important;
 }

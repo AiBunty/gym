@@ -92,6 +92,7 @@ function resolveFormLabel(formType: string): string {
   if (normalized === "lead") return "Lead Enquiry";
   if (normalized === "admission") return "Member Admission";
   if (normalized === "purchase") return "Membership Purchase";
+  if (normalized === "event") return "Event Registration";
   if (normalized === "plan_enquiry") return "Membership Plan Enquiry";
   if (normalized === "personal_training") return "Personal Training Enquiry";
   if (normalized === "weight_loss_program") return "LAP / Weight Loss Program";
@@ -215,6 +216,20 @@ function resolveFormTemplates(context: SubmissionEmailContext): ResolvedTemplate
         "New admission: {{name}} | {{phone}} | {{email}} | Goal: {{goal}} | Plan: {{planName}} | Start: {{startDate}} | Expiry: {{endDate}} | {{submittedAt}}. Admission PDF, photo and documents attached.",
       adminHtml:
         "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:640px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">New Member Admission</div><div style=\"padding:20px;color:#e4e4e7\"><p style=\"margin:0 0 8px 0\"><b>Name:</b> {{name}}</p><p style=\"margin:0 0 8px 0\"><b>Mobile:</b> {{phone}}</p><p style=\"margin:0 0 8px 0\"><b>Email:</b> {{email}}</p><p style=\"margin:0 0 8px 0\"><b>Goal:</b> {{goal}}</p><p style=\"margin:0 0 8px 0\"><b>Plan:</b> {{planName}}</p><p style=\"margin:0 0 8px 0\"><b>Start:</b> {{startDate}} &nbsp; <b>Expiry:</b> {{endDate}}</p><p style=\"margin:0;color:#a1a1aa\">Admission PDF, photo and uploaded documents are attached. Submitted at {{submittedAt}}</p></div></div></div>",
+    };
+  }
+
+  if (formType === "event") {
+    return {
+      userSubject: "Your Event Registration is Confirmed - Wani's Club Level Up",
+      userText:
+        "Hi {{name}}, your registration for {{planName}} is confirmed! Date & Time: {{startDate}}. Amount: Rs {{planPrice}}. {{notes}}. See you there!",
+      userHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:600px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;overflow:hidden\"><div style=\"padding:18px;background:linear-gradient(90deg,#ff7d00,#ff9f43);color:#111;font-weight:700\">Wani's Club Level Up</div><div style=\"padding:20px;color:#e4e4e7\"><h2 style=\"margin:0 0 10px 0;color:#fff\">Hi {{name}}, you're confirmed!</h2><p style=\"margin:0 0 8px 0\"><b>{{planName}}</b></p><p style=\"margin:0 0 8px 0\">Date &amp; Time: {{startDate}}</p><p style=\"margin:0 0 8px 0\">Amount Paid: Rs {{planPrice}}</p><p style=\"margin:0;color:#a1a1aa\">{{notes}}</p></div></div></div>",
+      adminSubject: "Event Registration Approved - {{name}}",
+      adminText: "Event registration approved: {{name}} | {{phone}} | {{email}} | {{planName}} | {{startDate}} | Rs {{planPrice}} | {{notes}}",
+      adminHtml:
+        "<div style=\"font-family:Arial,sans-serif;background:#0a0a0a;padding:24px\"><div style=\"max-width:600px;margin:0 auto;background:#111;border:1px solid #27272a;border-radius:14px;padding:20px;color:#e4e4e7\"><h3 style=\"margin:0 0 8px 0;color:#fff\">Event Registration Approved</h3><p style=\"margin:0 0 6px 0\"><b>Name:</b> {{name}}</p><p style=\"margin:0 0 6px 0\"><b>Mobile:</b> {{phone}}</p><p style=\"margin:0 0 6px 0\"><b>Event:</b> {{planName}}</p><p style=\"margin:0 0 6px 0\"><b>Date &amp; Time:</b> {{startDate}}</p><p style=\"margin:0\"><b>Amount:</b> Rs {{planPrice}}</p></div></div>",
     };
   }
 

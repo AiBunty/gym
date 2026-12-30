@@ -44,6 +44,19 @@ const ALLOWED_ACTIONS = new Set([
   "getMemberPhoto",
   "updateAdmission",
   "deleteAdmission",
+  "listAttendance",
+  "markAttendance",
+  "bulkMarkAttendance",
+  "getAttendanceSummary",
+  "getAttendanceHistory",
+  "listEvents",
+  "getEvent",
+  "createEvent",
+  "updateEvent",
+  "deleteEvent",
+  "listEventRegistrations",
+  "approveEventRegistration",
+  "rejectEventRegistration",
 ]);
 
 export async function POST(request: NextRequest) {

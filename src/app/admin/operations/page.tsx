@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, LayoutDashboard, Users, CupSoda, Package, ScrollText, FileClock, RefreshCw } from "lucide-react";
+import { Loader2, LayoutDashboard, CupSoda, Package, ScrollText, FileClock, RefreshCw, BarChart3 } from "lucide-react";
+import AdminConsole from "@/components/admin/AdminConsole";
 
-type Tab = "dashboard" | "members" | "shakeApprovals" | "packages" | "rules" | "audit";
+type Tab = "dashboard" | "trial" | "payment" | "pt" | "reports" | "lapReports" | "shakeApprovals" | "packages" | "rules" | "audit";
 
 async function adminAction<T = Record<string, unknown>>(token: string, action: string, payload: Record<string, unknown> = {}) {
   const res = await fetch("/api/admin/actions", {
@@ -23,7 +24,6 @@ export default function AdminOperationsPage() {
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [summary, setSummary] = useState<Record<string, unknown> | null>(null);
-  const [members, setMembers] = useState<Record<string, unknown>[]>([]);
   const [requests, setRequests] = useState<Record<string, unknown>[]>([]);
   const [packages, setPackages] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Record<string, unknown>[]>([]);
@@ -59,9 +59,6 @@ export default function AdminOperationsPage() {
           const d = await adminAction(t, "getDashboardSummary");
           if (d.ok === false) setMessage(d.message || "Failed");
           else setSummary(d);
-        } else if (which === "members") {
-          const d = await adminAction<{ members?: Record<string, unknown>[] }>(t, "listMembers");
-          setMembers(Array.isArray(d.members) ? d.members : []);
         } else if (which === "shakeApprovals") {
           const d = await adminAction<{ requests?: Record<string, unknown>[] }>(t, "listShakeRequests", { status: "PENDING" });
           setRequests(Array.isArray(d.requests) ? d.requests : []);
@@ -123,7 +120,11 @@ export default function AdminOperationsPage() {
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard size={16} /> },
-    { id: "members", label: "Members", icon: <Users size={16} /> },
+    { id: "trial", label: "Trial Users", icon: <BarChart3 size={16} /> },
+    { id: "payment", label: "Payment Users", icon: <BarChart3 size={16} /> },
+    { id: "pt", label: "PT Leads", icon: <BarChart3 size={16} /> },
+    { id: "reports", label: "Reports", icon: <BarChart3 size={16} /> },
+    { id: "lapReports", label: "LAP Reports", icon: <BarChart3 size={16} /> },
     { id: "shakeApprovals", label: "Shake Approvals", icon: <CupSoda size={16} /> },
     { id: "packages", label: "Packages", icon: <Package size={16} /> },
     { id: "rules", label: "Rules", icon: <ScrollText size={16} /> },
@@ -139,10 +140,6 @@ export default function AdminOperationsPage() {
             <p className="text-sm text-zinc-400">Members, subscriptions, approvals and pricing.</p>
           </div>
           <div className="flex gap-2">
-            <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
-            <a href="/admin/crm" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Lead CRM</a>
-            <a href="/admin/members" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Members</a>
-            <a href="/admin/whatsapp" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">WhatsApp</a>
             <button onClick={() => loadTab(tab, token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
               {loading ? <Loader2 size={16} className="animate-spin" /> : <RefreshCw size={16} />} Reload
             </button>
@@ -151,7 +148,7 @@ export default function AdminOperationsPage() {
 
         <div className="sticky top-0 z-20 -mx-4 flex gap-2 overflow-x-auto border-b border-zinc-800 bg-zinc-950/95 px-4 pb-2 backdrop-blur sm:mx-0 sm:px-0">
           {tabs.map((t) => (
-            <button key={t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-semibold uppercase transition ${tab === t.id ? "border-b-2 border-brand-orange text-brand-orange" : "text-zinc-400 hover:text-white"}`}>
+            <button key={t.id} onClick={() => setTab(t.id)} className={`inline-flex items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-semibold uppercase transition ${tab === t.id ? "border-b-2 border-brand-orange text-brand-orange" : "text-zinc-100 hover:text-white"}`}>
               {t.icon} {t.label}
             </button>
           ))}
@@ -178,33 +175,16 @@ export default function AdminOperationsPage() {
               ["Total Revenue", summary.totalRevenue],
             ].map(([label, val]) => (
               <div key={String(label)} className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4">
-                <p className="text-xs uppercase tracking-wide text-zinc-400">{String(label)}</p>
+                <p className="text-xs uppercase tracking-wide text-zinc-300">{String(label)}</p>
                 <p className="mt-1 text-2xl font-bold text-white">{typeof val === "number" && /Revenue/.test(String(label)) ? `₹${val.toLocaleString("en-IN")}` : String(val ?? "-")}</p>
               </div>
             ))}
           </div>
         )}
 
-        {tab === "members" && (
-          <div className="overflow-x-auto rounded-xl border border-zinc-800">
-            <table className="w-full text-sm">
-              <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">Member ID</th><th className="p-3">Name</th><th className="p-3">Email</th><th className="p-3">Mobile</th><th className="p-3">Portal</th></tr>
-              </thead>
-              <tbody>
-                {members.map((m) => (
-                  <tr key={String(m.member_id)} className="border-t border-zinc-800">
-                    <td className="p-3">{String(m.member_id)}</td>
-                    <td className="p-3">{String(m.full_name)}</td>
-                    <td className="p-3">{String(m.email)}</td>
-                    <td className="p-3">{String(m.mobile)}</td>
-                    <td className="p-3">{String(m.digital_portal_enabled)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        {(tab === "trial" || tab === "payment" || tab === "pt" || tab === "reports" || tab === "lapReports") ? (
+          <AdminConsole panel="reports" controlledTab={tab} embedded />
+        ) : null}
 
         {tab === "shakeApprovals" && (
           <div className="space-y-3">

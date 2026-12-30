@@ -29,6 +29,7 @@ type Result = {
 export default function AdmissionPage() {
   const today = new Date().toISOString().slice(0, 10);
   const [packages, setPackages] = useState<Pkg[]>([]);
+  const [batches, setBatches] = useState<string[]>([]);
   const [packageId, setPackageId] = useState("");
   const [planStartDate, setPlanStartDate] = useState(today);
   const [form, setForm] = useState({
@@ -40,6 +41,7 @@ export default function AdmissionPage() {
     address: "",
     fitnessGoal: "General Fitness",
     joiningDate: today,
+    batch: "",
     emergencyContactName: "",
     emergencyContactPhone: "",
     emergencyContactRelation: "",
@@ -62,6 +64,10 @@ export default function AdmissionPage() {
         const all: Pkg[] = Array.isArray(d.packages) ? d.packages : [];
         setPackages(all.filter((p) => ["studio_group", "online_group", "studio_personal", "online_personal"].includes(String(p.package_type)) && String(p.active) !== "false"));
       })
+      .catch(() => {});
+    fetch("/api/public/batch-timings")
+      .then((r) => r.json())
+      .then((d) => { if (Array.isArray(d?.batches)) setBatches(d.batches); })
       .catch(() => {});
   }, []);
 
@@ -91,6 +97,7 @@ export default function AdmissionPage() {
     setError("");
     if (!form.fullName.trim()) return setError("Please enter your full name.");
     if (!form.mobile.trim()) return setError("Please enter your mobile number.");
+    if (!form.batch.trim()) return setError("Please select a batch timing.");
     if (!form.emergencyContactName.trim() || !form.emergencyContactPhone.trim()) return setError("Emergency contact name and phone are required.");
     if (!photoFile) return setError("Please upload your photo.");
     if (photoFile.size > 3 * 1024 * 1024) return setError("Photo must be under 3 MB.");
@@ -209,6 +216,13 @@ export default function AdmissionPage() {
                 <div>
                   <label className={label}>Joining Date</label>
                   <input type="date" value={form.joiningDate} onChange={(e) => setForm({ ...form, joiningDate: e.target.value })} className={field} />
+                </div>
+                <div>
+                  <label className={label}>Batch Timing *</label>
+                  <select required value={form.batch} onChange={(e) => setForm({ ...form, batch: e.target.value })} className={field}>
+                    <option value="">Select batch timing</option>
+                    {batches.map((b) => <option key={b} value={b}>{b}</option>)}
+                  </select>
                 </div>
                 <div className="sm:col-span-2">
                   <label className={label}>Address</label>

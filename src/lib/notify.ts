@@ -45,6 +45,9 @@ export function buildWhatsAppConfirmationMessage(input: WhatsAppConfirmationInpu
   if (formType === "admission") {
     return `Hi ${name}, welcome to Wani's Club Level Up! Your admission is confirmed.${reference ? ` Member ID: ${reference}.` : ""}${planName ? ` Plan: ${planName}.` : ""}${expiry ? ` Valid till ${expiry}.` : ""}`;
   }
+  if (formType === "event") {
+    return `Hi ${name}, your registration for ${planName || "the event"} at Wani's Club Level Up is confirmed!${expiry ? ` Date: ${expiry}.` : ""}${reference ? ` Registration ID: ${reference}.` : ""} See you there!`;
+  }
   return `Hi ${name}, we have received your submission at Wani's Club Level Up. Our team will contact you shortly.`;
 }
 

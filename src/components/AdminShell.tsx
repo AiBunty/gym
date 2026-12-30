@@ -14,13 +14,21 @@ import {
   LogOut,
   Menu,
   X,
+  Globe,
+  Mail,
+  CalendarDays,
+  UserCheck,
 } from "lucide-react";
 
 const NAV = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/admin/website", label: "Website CMS", icon: Globe },
+  { href: "/admin/email", label: "Email Settings", icon: Mail },
   { href: "/admin/forms", label: "Forms & QR", icon: QrCode },
+  { href: "/admin/events", label: "Events", icon: CalendarDays },
   { href: "/admin/crm", label: "Lead CRM", icon: Filter },
   { href: "/admin/members", label: "Members", icon: Users },
+  { href: "/admin/attendance", label: "Attendance", icon: UserCheck },
   { href: "/admin/operations", label: "Operations Center", icon: ClipboardList },
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
@@ -47,8 +55,8 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             key={item.href}
             href={item.href}
             onClick={onNavigate}
-            className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${
-              active ? "bg-brand-orange text-black" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+            className={`flex items-center gap-3 rounded-xl border-l-2 px-3 py-2.5 text-sm font-semibold transition ${
+              active ? "border-brand-orange bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-900 hover:text-white"
             }`}
           >
             <Icon size={18} />
@@ -60,7 +68,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   );
 
   return (
-    <div className="min-h-screen bg-zinc-950 text-white">
+    <div className="admin-shell min-h-screen bg-zinc-950 text-white">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-zinc-800 bg-zinc-950 p-4 lg:flex">
         <Link href="/admin" className="mb-5 flex items-center gap-2.5 px-1">
@@ -69,7 +77,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
         </Link>
         <NavList />
         <div className="mt-4 border-t border-zinc-800 pt-4">
-          <a href="/" target="_blank" rel="noreferrer" className="mb-2 block rounded-xl px-3 py-2 text-xs font-semibold text-zinc-400 hover:bg-zinc-900 hover:text-white">
+          <a href="/" target="_blank" rel="noreferrer" className="mb-2 block rounded-xl px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-900 hover:text-white">
             View Website ↗
           </a>
           <button onClick={logout} className="flex w-full items-center gap-2 rounded-xl bg-red-600/80 px-3 py-2.5 text-sm font-semibold text-white hover:bg-red-600">

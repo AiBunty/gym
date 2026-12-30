@@ -140,10 +140,9 @@ export default function AdminWhatsAppPage() {
             <p className="text-sm text-zinc-400">Link your own WhatsApp number via WhatsApp Web QR to send automated messages.</p>
           </div>
           <div className="flex gap-2">
-            <a href="/admin" className="rounded-xl border border-zinc-700 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-800">Main Admin</a>
-            <a href="/admin/whatsapp" className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
+            <button onClick={() => refreshStatus(token)} className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 px-4 py-2 text-sm font-semibold hover:bg-zinc-700">
               <RefreshCw size={16} /> Refresh
-            </a>
+            </button>
           </div>
         </header>
 

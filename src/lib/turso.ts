@@ -303,6 +303,7 @@ async function upsertMember(payload: Payload): Promise<{ memberId: string; creat
   const email = normEmail(payload.email);
   const mobile = normMobile(payload.mobile ?? payload.phone);
   const goal = str(payload.fitnessGoal ?? payload.goal ?? "General Fitness").trim();
+  const batch = str(payload.batch).trim();
   const now = nowIst();
   const today = todayIst();
   if (!fullName) throw new Error("Member name is required.");
@@ -314,9 +315,11 @@ async function upsertMember(payload: Payload): Promise<{ memberId: string; creat
   );
   if (existing.length > 0) {
     const memberId = str(existing[0].member_id);
-    await run("UPDATE members SET full_name = ?, fitness_goal = ?, updated_at = ? WHERE member_id = ?", [
+    await run("UPDATE members SET full_name = ?, fitness_goal = ?, batch = CASE WHEN ? != '' THEN ? ELSE batch END, updated_at = ? WHERE member_id = ?", [
       fullName || null,
       goal,
+      batch,
+      batch,
       now,
       memberId,
     ]);
@@ -324,9 +327,9 @@ async function upsertMember(payload: Payload): Promise<{ memberId: string; creat
   }
   const memberId = await nextId("members", "member_id", "LU-MEM-", 5);
   await run(
-    `INSERT INTO members (member_id, full_name, mobile, email, joining_date, fitness_goal, member_status, digital_portal_enabled, email_verified, email_notifications_enabled, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-    [memberId, fullName, mobile, email, today, goal, "ACTIVE", "false", "false", "true", now, now]
+    `INSERT INTO members (member_id, full_name, mobile, email, joining_date, fitness_goal, member_status, digital_portal_enabled, email_verified, email_notifications_enabled, batch, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [memberId, fullName, mobile, email, today, goal, "ACTIVE", "false", "false", "true", batch, now, now]
   );
   return { memberId, created: true };
 }
@@ -404,6 +407,7 @@ async function createAdmission(payload: Payload) {
   const fullName = str(payload.fullName ?? payload.name).trim();
   const mobile = normMobile(payload.mobile ?? payload.phone);
   const email = normEmail(payload.email);
+  const batch = str(payload.batch).trim();
   if (!fullName) return { ok: false, message: "Full name is required." };
   if (!mobile) return { ok: false, message: "Mobile number is required." };
   const accepted = payload.liabilityAccepted === true || str(payload.liabilityAccepted) === "true";
@@ -415,17 +419,19 @@ async function createAdmission(payload: Payload) {
   const member = await upsertMember(payload);
   const joiningDate = str(payload.joiningDate || todayIst());
   const now = nowIst();
-  await run("UPDATE members SET joining_date = ?, member_status = ?, updated_at = ? WHERE member_id = ?", [
+  await run("UPDATE members SET joining_date = ?, member_status = ?, batch = CASE WHEN ? != '' THEN ? ELSE batch END, updated_at = ? WHERE member_id = ?", [
     joiningDate,
     "ACTIVE",
+    batch,
+    batch,
     now,
     member.memberId,
   ]);
 
   const admissionId = await nextId("admissions", "admission_id", "LU-ADM-", 5);
   await run(
-    `INSERT INTO admissions (admission_id, member_id, full_name, mobile, email, dob, gender, address, fitness_goal, joining_date, emergency_contact_name, emergency_contact_phone, emergency_contact_relation, health_info, liability_accepted, liability_accepted_at, admission_date, created_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO admissions (admission_id, member_id, full_name, mobile, email, dob, gender, address, fitness_goal, joining_date, emergency_contact_name, emergency_contact_phone, emergency_contact_relation, health_info, liability_accepted, liability_accepted_at, admission_date, batch, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       admissionId,
       member.memberId,
@@ -444,6 +450,7 @@ async function createAdmission(payload: Payload) {
       "true",
       now,
       str(payload.admissionDate || todayIst()),
+      batch,
       now,
     ]
   );
@@ -565,6 +572,7 @@ async function listMembershipPipeline() {
       email: m.email,
       joining_date: m.joining_date,
       fitness_goal: m.fitness_goal,
+      batch: str(m.batch || adm.batch || ""),
       pipeline_status: normalizePipelineStage(m.member_status),
       emergency_contact_name: str(adm.emergency_contact_name),
       emergency_contact_phone: str(adm.emergency_contact_phone),
@@ -750,6 +758,36 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
         return { ok: true, status: 200, data: await updateAdmission(payload) };
       case "deleteAdmission":
         return { ok: true, status: 200, data: await deleteAdmission(payload) };
+      case "listAttendance":
+        return { ok: true, status: 200, data: await listAttendance(payload) };
+      case "markAttendance":
+        return { ok: true, status: 200, data: await markAttendance(payload) };
+      case "bulkMarkAttendance":
+        return { ok: true, status: 200, data: await bulkMarkAttendance(payload) };
+      case "getAttendanceSummary":
+        return { ok: true, status: 200, data: await getAttendanceSummary(payload) };
+      case "getAttendanceHistory":
+        return { ok: true, status: 200, data: await getAttendanceHistory(payload) };
+      case "listEvents":
+        return { ok: true, status: 200, data: await listEvents() };
+      case "getEvent":
+        return { ok: true, status: 200, data: await getEventById(str(payload.eventId)) };
+      case "getPublicEvent":
+        return { ok: true, status: 200, data: await getPublicEvent(str(payload.slug)) };
+      case "createEvent":
+        return { ok: true, status: 200, data: await createEvent(payload) };
+      case "updateEvent":
+        return { ok: true, status: 200, data: await updateEvent(payload) };
+      case "deleteEvent":
+        return { ok: true, status: 200, data: await deleteEvent(payload) };
+      case "registerForEvent":
+        return { ok: true, status: 200, data: await registerForEvent(payload) };
+      case "listEventRegistrations":
+        return { ok: true, status: 200, data: await listEventRegistrations(payload) };
+      case "approveEventRegistration":
+        return { ok: true, status: 200, data: await approveEventRegistration(payload) };
+      case "rejectEventRegistration":
+        return { ok: true, status: 200, data: await rejectEventRegistration(payload) };
       default:
         return null;
     }
@@ -760,6 +798,13 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
 }
 
 /* ================= SCHEMA + HELPERS ================= */
+async function ensureColumnExists(table: string, column: string, type: string): Promise<void> {
+  const info = await rows(`PRAGMA table_info(${q(table)})`);
+  if (!info.some((r) => str(r.name) === column)) {
+    await run(`ALTER TABLE ${q(table)} ADD COLUMN ${q(column)} ${type}`);
+  }
+}
+
 let schemaPromise: Promise<void> | null = null;
 async function ensureSchema(): Promise<void> {
   if (!schemaPromise) {
@@ -771,6 +816,16 @@ async function ensureSchema(): Promise<void> {
       await run("CREATE TABLE IF NOT EXISTS auth_otp (otp_request_id TEXT, member_id TEXT, email TEXT, otp_hash TEXT, created_at TEXT, expires_at TEXT, failed_attempts INTEGER, used_at TEXT, status TEXT)");
       await run("CREATE TABLE IF NOT EXISTS user_sessions (session_id TEXT, member_id TEXT, session_token_hash TEXT, created_at TEXT, expires_at TEXT, last_activity TEXT, revoked_at TEXT, status TEXT)");
       await run("CREATE TABLE IF NOT EXISTS member_photos (member_id TEXT PRIMARY KEY, filename TEXT, content_type TEXT, photo_base64 TEXT, updated_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS member_attendance (attendance_id TEXT PRIMARY KEY, member_id TEXT, attendance_date TEXT, status TEXT, batch TEXT, marked_by TEXT, marked_at TEXT, notes TEXT)");
+      await run("CREATE UNIQUE INDEX IF NOT EXISTS idx_member_attendance_unique ON member_attendance(member_id, attendance_date)");
+      await run("CREATE INDEX IF NOT EXISTS idx_member_attendance_date ON member_attendance(attendance_date)");
+      await run("CREATE INDEX IF NOT EXISTS idx_member_attendance_batch ON member_attendance(batch)");
+      await run("CREATE TABLE IF NOT EXISTS events (event_id TEXT PRIMARY KEY, slug TEXT UNIQUE, title TEXT, description TEXT, event_date TEXT, event_time TEXT, venue TEXT, price INTEGER, upi_id TEXT, upi_payee_name TEXT, upi_note TEXT, capacity INTEGER, active TEXT, created_at TEXT, updated_at TEXT)");
+      await run("CREATE TABLE IF NOT EXISTS event_registrations (registration_id TEXT PRIMARY KEY, event_id TEXT, full_name TEXT, mobile TEXT, email TEXT, quantity INTEGER, amount INTEGER, payment_status TEXT, payment_reference TEXT, payment_note TEXT, status TEXT, rejection_reason TEXT, reviewed_by TEXT, reviewed_at TEXT, created_at TEXT)");
+      await run("CREATE INDEX IF NOT EXISTS idx_event_registrations_event ON event_registrations(event_id)");
+      await run("CREATE INDEX IF NOT EXISTS idx_event_registrations_mobile ON event_registrations(mobile)");
+      await ensureColumnExists("members", "batch", "TEXT");
+      await ensureColumnExists("admissions", "batch", "TEXT");
       const admins = await rows("SELECT email FROM admin_users");
       if (admins.length === 0) {
         for (const e of ["sayaliwani97@gmail.com", "parin11@gmail.com"]) {
@@ -1758,8 +1813,9 @@ async function updateAdmission(payload: Payload) {
   const healthInfo = str(payload.healthInfo ?? old.health_info);
   const liability = str(payload.liabilityAccepted ?? old.liability_accepted);
   const acceptedAt = str(payload.liabilityAcceptedAt ?? old.liability_accepted_at);
-  await run("UPDATE admissions SET full_name=?, mobile=?, email=?, dob=?, gender=?, address=?, fitness_goal=?, joining_date=?, emergency_contact_name=?, emergency_contact_phone=?, emergency_contact_relation=?, health_info=?, liability_accepted=?, liability_accepted_at=? WHERE admission_id=?", [fullName, mobile, email, dob, gender, address, fitnessGoal, joiningDate, emName, emPhone, emRel, healthInfo, liability, acceptedAt, admissionId]);
-  await run("UPDATE members SET full_name=?, mobile=?, email=?, fitness_goal=?, joining_date=?, updated_at=? WHERE member_id=?", [fullName, mobile, email, fitnessGoal, joiningDate, nowIst(), memberId]);
+  const batch = str(payload.batch ?? old.batch);
+  await run("UPDATE admissions SET full_name=?, mobile=?, email=?, dob=?, gender=?, address=?, fitness_goal=?, joining_date=?, emergency_contact_name=?, emergency_contact_phone=?, emergency_contact_relation=?, health_info=?, liability_accepted=?, liability_accepted_at=?, batch=? WHERE admission_id=?", [fullName, mobile, email, dob, gender, address, fitnessGoal, joiningDate, emName, emPhone, emRel, healthInfo, liability, acceptedAt, batch, admissionId]);
+  await run("UPDATE members SET full_name=?, mobile=?, email=?, fitness_goal=?, joining_date=?, batch=?, updated_at=? WHERE member_id=?", [fullName, mobile, email, fitnessGoal, joiningDate, batch, nowIst(), memberId]);
   await appendAudit("admin", "admin", "UPDATE_ADMISSION", "Admission", admissionId, "", "updated", "");
   return { ok: true, message: "Admission updated." };
 }
@@ -1777,5 +1833,358 @@ async function deleteAdmission(payload: Payload) {
   if (!hasRefs) { const more = await rows("SELECT COUNT(*) AS c FROM admissions WHERE member_id = ?", [memberId]); if (Number(more[0]?.c || 0) === 0) await run("DELETE FROM members WHERE member_id = ?", [memberId]); }
   await appendAudit("admin", "admin", "DELETE_ADMISSION", "Admission", admissionId, "", "deleted", "");
   return { ok: true, message: "Admission deleted." };
+}
+
+
+/* ================= ATTENDANCE ================= */
+async function computeAttendanceData(payload: Payload) {
+  const date = str(payload.date || todayIst());
+  const batchFilter = str(payload.batch || "").trim();
+  const includeInactive = payload.includeInactive === true || str(payload.includeInactive).toLowerCase() === "true";
+  await refreshSubscriptionStatuses();
+  const members = await rows("SELECT * FROM members");
+  const subs = await rows("SELECT * FROM member_subscriptions");
+  const admissions = await rows("SELECT * FROM admissions");
+  const attendance = await rows("SELECT * FROM member_attendance WHERE attendance_date = ?", [date]);
+
+  const admByMember: Record<string, Record<string, unknown>> = {};
+  for (const a of admissions) admByMember[str(a.member_id)] = a;
+  const latestSub: Record<string, Record<string, unknown>> = {};
+  for (const s of subs) {
+    const k = str(s.member_id);
+    if (!latestSub[k] || str(s.expiry_date) > str(latestSub[k].expiry_date)) latestSub[k] = s;
+  }
+  const attByMember: Record<string, Record<string, unknown>> = {};
+  for (const a of attendance) attByMember[str(a.member_id)] = a;
+
+  const result = [];
+  for (const m of members) {
+    const memberId = str(m.member_id);
+    const pipeline = normalizePipelineStage(m.member_status);
+    if (!includeInactive && pipeline !== "ACTIVE") continue;
+    const adm = admByMember[memberId] || {};
+    const batch = str(m.batch || adm.batch || "");
+    if (batchFilter && batch !== batchFilter) continue;
+    const sub = latestSub[memberId] || null;
+    const att = attByMember[memberId] || null;
+    result.push({
+      member_id: memberId,
+      full_name: str(m.full_name),
+      mobile: str(m.mobile),
+      email: str(m.email),
+      batch,
+      pipeline_status: pipeline,
+      plan_name: sub ? str(sub.plan_name) : "",
+      expiry_date: sub ? str(sub.expiry_date) : "",
+      days_left: sub ? daysLeft(sub.expiry_date) : "",
+      subscription_status: sub ? str(sub.status) : "",
+      attendance_status: att ? str(att.status) : "",
+      attendance_id: att ? str(att.attendance_id) : "",
+      marked_by: att ? str(att.marked_by) : "",
+      marked_at: att ? str(att.marked_at) : "",
+      notes: att ? str(att.notes) : "",
+    });
+  }
+  result.sort((a, b) => String(a.batch || "").localeCompare(String(b.batch || "")) || String(a.full_name).localeCompare(String(b.full_name)));
+  return { date, members: result };
+}
+
+async function listAttendance(payload: Payload) {
+  const { date, members } = await computeAttendanceData(payload);
+  return { ok: true, date, members };
+}
+
+async function getAttendanceSummary(payload: Payload) {
+  const { date, members } = await computeAttendanceData(payload);
+  let present = 0, absent = 0, unmarked = 0;
+  for (const m of members) {
+    if (m.attendance_status === "PRESENT") present++;
+    else if (m.attendance_status === "ABSENT") absent++;
+    else unmarked++;
+  }
+  return { ok: true, date, total: members.length, present, absent, unmarked };
+}
+
+async function markAttendance(payload: Payload) {
+  const memberId = str(payload.memberId).trim();
+  const date = str(payload.date || todayIst());
+  const status = str(payload.status).toUpperCase();
+  const batch = str(payload.batch).trim();
+  const markedBy = str(payload.markedBy || "admin");
+  const notes = str(payload.notes);
+  if (!memberId) return { ok: false, message: "Member ID is required." };
+  if (status !== "PRESENT" && status !== "ABSENT") return { ok: false, message: "Status must be PRESENT or ABSENT." };
+  const member = await rows("SELECT member_id, batch FROM members WHERE member_id = ? LIMIT 1", [memberId]);
+  if (!member.length) return { ok: false, message: "Member not found." };
+  const existing = await rows("SELECT attendance_id FROM member_attendance WHERE member_id = ? AND attendance_date = ? LIMIT 1", [memberId, date]);
+  const now = nowIst();
+  let attendanceId = existing.length ? str(existing[0].attendance_id) : await nextId("member_attendance", "attendance_id", "ATT-", 5);
+  const effectiveBatch = batch || str(member[0].batch);
+  if (existing.length) {
+    await run("UPDATE member_attendance SET status = ?, batch = ?, marked_by = ?, marked_at = ?, notes = ? WHERE member_id = ? AND attendance_date = ?", [status, effectiveBatch, markedBy, now, notes, memberId, date]);
+  } else {
+    await run("INSERT INTO member_attendance (attendance_id, member_id, attendance_date, status, batch, marked_by, marked_at, notes) VALUES (?,?,?,?,?,?,?,?)", [attendanceId, memberId, date, status, effectiveBatch, markedBy, now, notes]);
+  }
+  await appendAudit(markedBy, "staff", "MARK_ATTENDANCE", "Attendance", attendanceId, "", `${status} ${date}`, "");
+  return { ok: true, message: `Marked ${status} for ${date}.`, attendanceId, status, date };
+}
+
+async function bulkMarkAttendance(payload: Payload) {
+  const date = str(payload.date || todayIst());
+  const markedBy = str(payload.markedBy || "admin");
+  const records = Array.isArray(payload.records) ? (payload.records as Payload[]) : [];
+  let saved = 0;
+  for (const rec of records) {
+    const res = await markAttendance({ ...rec, date, markedBy });
+    if (res.ok) saved++;
+  }
+  return { ok: true, message: `Attendance saved for ${saved} member(s).`, saved, date };
+}
+
+async function getAttendanceHistory(payload: Payload) {
+  const memberId = str(payload.memberId);
+  const limit = Math.max(1, Math.min(100, Number(payload.limit || 15)));
+  if (!memberId) return { ok: false, message: "Member ID is required." };
+  const list = await rows("SELECT * FROM member_attendance WHERE member_id = ? ORDER BY attendance_date DESC LIMIT ?", [memberId, limit]);
+  return { ok: true, history: list };
+}
+
+/* ================= EVENTS ================= */
+function slugifyEvent(value: string): string {
+  return String(value || "").toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+
+async function ensureDemoEvent() {
+  const existing = await rows("SELECT event_id FROM events WHERE event_id = 'EVT-00001' OR slug = '31st-night-party' LIMIT 1");
+  if (existing.length > 0) return;
+  const now = nowIst();
+  await run(
+    `INSERT OR IGNORE INTO events (event_id, slug, title, description, event_date, event_time, venue, price, upi_id, upi_payee_name, upi_note, capacity, active, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      "EVT-00001",
+      "31st-night-party",
+      "31st Night Party",
+      "Ring in the new year with Wani's Club Level Up! Music, celebration and great company. Register below, pay via UPI, and your spot will be confirmed by our team.",
+      "2026-12-31",
+      "8:00 PM",
+      "Wani's Club Level Up, Nashik",
+      500,
+      "levelup@upi",
+      "Wani's Club Level Up",
+      "31st Night Party",
+      0,
+      "true",
+      now,
+      now,
+    ]
+  );
+}
+
+async function listEvents() {
+  await ensureDemoEvent();
+  const events = await rows("SELECT * FROM events ORDER BY event_date DESC");
+  const regs = await rows("SELECT event_id, payment_status FROM event_registrations");
+  const counts: Record<string, { total: number; pending: number; approved: number }> = {};
+  for (const r of regs) {
+    const id = str(r.event_id);
+    if (!counts[id]) counts[id] = { total: 0, pending: 0, approved: 0 };
+    counts[id].total++;
+    const st = str(r.payment_status).toUpperCase();
+    if (st === "PENDING") counts[id].pending++;
+    if (st === "APPROVED") counts[id].approved++;
+  }
+  return { ok: true, events: events.map((e) => ({ ...e, registration_count: counts[str(e.event_id)]?.total || 0, pending_count: counts[str(e.event_id)]?.pending || 0, approved_count: counts[str(e.event_id)]?.approved || 0 })) };
+}
+
+async function getEventById(eventId: string) {
+  const list = await rows("SELECT * FROM events WHERE event_id = ? LIMIT 1", [str(eventId)]);
+  return list[0] ? { ok: true, event: list[0] } : { ok: false, message: "Event not found." };
+}
+
+async function getPublicEvent(slug: string) {
+  await ensureDemoEvent();
+  const all = await rows("SELECT * FROM events");
+  const match = all.find((e) => str(e.slug) === str(slug));
+  if (!match) return { ok: false, message: "Event not found." };
+  if (str(match.active) === "false") return { ok: false, message: "Registration for this event is closed." };
+  return { ok: true, event: match };
+}
+
+async function createEvent(payload: Payload) {
+  const title = str(payload.title).trim();
+  if (!title) return { ok: false, message: "Event title is required." };
+  const price = num(payload.price);
+  if (price <= 0) return { ok: false, message: "Price must be greater than 0." };
+  const upiId = str(payload.upi_id ?? payload.upiId).trim();
+  const upiPayee = str(payload.upi_payee_name ?? payload.upiPayeeName).trim();
+  if (!upiId || !upiPayee) return { ok: false, message: "UPI ID and payee name are required." };
+  const slug = slugifyEvent(str(payload.slug || title));
+  const existing = await rows("SELECT event_id FROM events WHERE slug = ? LIMIT 1", [slug]);
+  if (existing.length) return { ok: false, message: "An event with this slug already exists." };
+  const eventId = await nextId("events", "event_id", "EVT-", 5);
+  const now = nowIst();
+  await run(
+    `INSERT INTO events (event_id, slug, title, description, event_date, event_time, venue, price, upi_id, upi_payee_name, upi_note, capacity, active, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [eventId, slug, title, str(payload.description), str(payload.event_date ?? payload.eventDate), str(payload.event_time ?? payload.eventTime), str(payload.venue), price, upiId, upiPayee, str(payload.upi_note ?? payload.upiNote ?? title), num(payload.capacity), str(payload.active) === "false" ? "false" : "true", now, now]
+  );
+  await appendAudit("admin", "admin", "CREATE_EVENT", "Event", eventId, "", title, "");
+  return { ok: true, message: "Event created.", eventId, slug };
+}
+
+async function updateEvent(payload: Payload) {
+  const eventId = str(payload.event_id ?? payload.eventId);
+  if (!eventId) return { ok: false, message: "Event ID is required." };
+  const existing = await rows("SELECT * FROM events WHERE event_id = ? LIMIT 1", [eventId]);
+  if (!existing.length) return { ok: false, message: "Event not found." };
+  const old = existing[0];
+  const title = str(payload.title ?? old.title).trim();
+  const slug = slugifyEvent(str(payload.slug ?? old.slug ?? title));
+  const price = payload.price !== undefined ? num(payload.price) : num(old.price);
+  const upiId = str(payload.upi_id ?? payload.upiId ?? old.upi_id).trim();
+  const upiPayee = str(payload.upi_payee_name ?? payload.upiPayeeName ?? old.upi_payee_name).trim();
+  if (!title) return { ok: false, message: "Event title is required." };
+  if (price <= 0) return { ok: false, message: "Price must be greater than 0." };
+  if (!upiId || !upiPayee) return { ok: false, message: "UPI ID and payee name are required." };
+  const conflict = await rows("SELECT event_id FROM events WHERE slug = ? AND event_id != ? LIMIT 1", [slug, eventId]);
+  if (conflict.length) return { ok: false, message: "Slug already used by another event." };
+  await run(
+    `UPDATE events SET slug=?, title=?, description=?, event_date=?, event_time=?, venue=?, price=?, upi_id=?, upi_payee_name=?, upi_note=?, capacity=?, active=?, updated_at=? WHERE event_id=?`,
+    [
+      slug,
+      title,
+      str(payload.description ?? old.description),
+      str(payload.event_date ?? payload.eventDate ?? old.event_date),
+      str(payload.event_time ?? payload.eventTime ?? old.event_time),
+      str(payload.venue ?? old.venue),
+      price,
+      upiId,
+      upiPayee,
+      str(payload.upi_note ?? payload.upiNote ?? old.upi_note),
+      payload.capacity !== undefined ? num(payload.capacity) : num(old.capacity),
+      payload.active !== undefined ? (str(payload.active) === "false" ? "false" : "true") : str(old.active),
+      nowIst(),
+      eventId,
+    ]
+  );
+  await appendAudit("admin", "admin", "UPDATE_EVENT", "Event", eventId, str(old.title), title, "");
+  return { ok: true, message: "Event updated." };
+}
+
+async function deleteEvent(payload: Payload) {
+  const eventId = str(payload.event_id ?? payload.eventId);
+  if (!eventId) return { ok: false, message: "Event ID is required." };
+  await run("DELETE FROM event_registrations WHERE event_id = ?", [eventId]);
+  await run("DELETE FROM events WHERE event_id = ?", [eventId]);
+  await appendAudit("admin", "admin", "DELETE_EVENT", "Event", eventId, "", "deleted", "");
+  return { ok: true, message: "Event deleted." };
+}
+
+async function registerForEvent(payload: Payload) {
+  await ensureDemoEvent();
+  const slug = str(payload.slug).trim();
+  const eventIdParam = str(payload.eventId);
+  const allEvents = await rows("SELECT * FROM events");
+  const event = slug
+    ? allEvents.find((e) => str(e.slug) === slug)
+    : allEvents.find((e) => str(e.event_id) === eventIdParam);
+  if (!event) return { ok: false, message: "Event not found." };
+  if (str(event.active) === "false") return { ok: false, message: "Registration for this event is closed." };
+  const fullName = str(payload.fullName ?? payload.name).trim();
+  const mobile = normMobile(payload.mobile ?? payload.phone);
+  const email = normEmail(payload.email);
+  const qty = Math.max(1, num(payload.quantity || 1));
+  const paymentReference = str(payload.paymentReference ?? payload.payment_reference ?? payload.utr).trim();
+  if (!fullName) return { ok: false, message: "Full name is required." };
+  if (!mobile) return { ok: false, message: "Mobile number is required." };
+  if (!paymentReference) return { ok: false, message: "UPI transaction / UTR reference is required." };
+
+  const eventId = str(event.event_id);
+  const existing = await rows(
+    "SELECT registration_id, payment_status, amount FROM event_registrations WHERE event_id = ? AND (mobile = ? OR (email = ? AND email != '')) AND payment_status IN ('PENDING','APPROVED') LIMIT 1",
+    [eventId, mobile, email]
+  );
+  if (existing.length) {
+    return {
+      ok: true,
+      duplicate: true,
+      registrationId: str(existing[0].registration_id),
+      amount: num(existing[0].amount),
+      status: str(existing[0].payment_status),
+      message: "You already have a registration for this event.",
+    };
+  }
+
+  const capacity = num(event.capacity);
+  if (capacity > 0) {
+    const countRows = await rows("SELECT COUNT(*) AS c FROM event_registrations WHERE event_id = ? AND payment_status IN ('PENDING','APPROVED')", [eventId]);
+    const used = Number(countRows[0]?.c || 0);
+    if (used + qty > capacity) return { ok: false, message: "Sorry, this event is full." };
+  }
+
+  const amount = num(event.price) * qty;
+  const regId = await nextId("event_registrations", "registration_id", "EVT-REG-", 5);
+  await run(
+    `INSERT INTO event_registrations (registration_id, event_id, full_name, mobile, email, quantity, amount, payment_status, payment_reference, payment_note, status, rejection_reason, reviewed_by, reviewed_at, created_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [regId, eventId, fullName, mobile, email, qty, amount, "PENDING", paymentReference, str(payload.paymentNote ?? payload.payment_note ?? payload.note), "PENDING", "", "", "", nowIst()]
+  );
+  return {
+    ok: true,
+    registrationId: regId,
+    amount,
+    status: "PENDING",
+    event: event,
+    message: "Registration submitted. Payment is pending admin approval.",
+  };
+}
+
+async function listEventRegistrations(payload: Payload) {
+  await ensureDemoEvent();
+  const eventId = str(payload.eventId ?? payload.event_id);
+  const statusFilter = str(payload.status).toUpperCase();
+  const all = eventId ? await rows("SELECT * FROM event_registrations WHERE event_id = ? ORDER BY created_at DESC", [eventId]) : await rows("SELECT * FROM event_registrations ORDER BY created_at DESC");
+  const regs = statusFilter && statusFilter !== "ALL" ? all.filter((r) => str(r.payment_status).toUpperCase() === statusFilter) : all;
+  return { ok: true, registrations: regs };
+}
+
+async function approveEventRegistration(payload: Payload) {
+  const registrationId = str(payload.registrationId ?? payload.registration_id);
+  const reviewedBy = str(payload.reviewedBy || "admin");
+  if (!registrationId) return { ok: false, message: "Registration ID is required." };
+  const list = await rows("SELECT * FROM event_registrations WHERE registration_id = ? LIMIT 1", [registrationId]);
+  if (!list.length) return { ok: false, message: "Registration not found." };
+  const reg = list[0];
+  if (str(reg.payment_status).toUpperCase() === "APPROVED") return { ok: false, message: "Registration already approved." };
+  if (str(reg.payment_status).toUpperCase() === "REJECTED") return { ok: false, message: "Registration was rejected." };
+  const now = nowIst();
+  await run("UPDATE event_registrations SET payment_status = 'APPROVED', status = 'APPROVED', reviewed_by = ?, reviewed_at = ? WHERE registration_id = ?", [reviewedBy, now, registrationId]);
+  const paymentId = await nextId("payments", "payment_id", "LU-PAY-", 7);
+  await run(
+    "INSERT INTO payments (payment_id, member_id, invoice_id, purchase_type, purchase_reference, amount_due, amount_paid, payment_method, payment_reference, payment_date, payment_status, recorded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [paymentId, "", "", "Event", registrationId, num(reg.amount), num(reg.amount), "UPI", str(reg.payment_reference), todayIst(), "Paid", reviewedBy, now]
+  );
+  await appendAudit(reviewedBy, "admin", "APPROVE_EVENT_REGISTRATION", "EventRegistration", registrationId, "PENDING", "APPROVED", "");
+  const events = await rows("SELECT * FROM events WHERE event_id = ? LIMIT 1", [str(reg.event_id)]);
+  return { ok: true, message: "Payment approved and registration confirmed.", registration: { ...reg, payment_status: "APPROVED", status: "APPROVED", reviewed_by: reviewedBy, reviewed_at: now }, event: events[0] || {} };
+}
+
+async function rejectEventRegistration(payload: Payload) {
+  const registrationId = str(payload.registrationId ?? payload.registration_id);
+  const reason = str(payload.reason).trim();
+  const reviewedBy = str(payload.reviewedBy || "admin");
+  if (!registrationId) return { ok: false, message: "Registration ID is required." };
+  if (!reason) return { ok: false, message: "Rejection reason is required." };
+  const list = await rows("SELECT * FROM event_registrations WHERE registration_id = ? LIMIT 1", [registrationId]);
+  if (!list.length) return { ok: false, message: "Registration not found." };
+  await run("UPDATE event_registrations SET payment_status = 'REJECTED', status = 'REJECTED', rejection_reason = ?, reviewed_by = ?, reviewed_at = ? WHERE registration_id = ?", [reason, reviewedBy, nowIst(), registrationId]);
+  await appendAudit(reviewedBy, "admin", "REJECT_EVENT_REGISTRATION", "EventRegistration", registrationId, "PENDING", "REJECTED", reason);
+  return { ok: true, message: "Registration rejected." };
+}
+
+async function getEventRegistrationById(registrationId: string) {
+  const list = await rows("SELECT * FROM event_registrations WHERE registration_id = ? LIMIT 1", [str(registrationId)]);
+  return list[0] || null;
 }
 
