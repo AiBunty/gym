@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw, Plus, Download, X, CalendarClock, UserPlus, ShieldCheck } from "lucide-react";
 import { TableToolbar, useTablePagination } from "@/components/admin/TableControls";
+import PhotoUploadInput from "@/components/PhotoUploadInput";
 
 type PipelineKey = "ACTIVE" | "ON_BREAK" | "DISCONTINUED";
 
@@ -736,7 +737,7 @@ function EditAdmissionModal({ token, admission, onClose, onSaved, onDownloadPdf 
 
   const onPhotoChange = (file: File | null) => {
     setNewPhoto(file);
-    if (file) setPhotoPreview(URL.createObjectURL(file));
+    setPhotoPreview(file ? URL.createObjectURL(file) : "");
   };
 
   const save = async () => {
@@ -813,16 +814,10 @@ function EditAdmissionModal({ token, admission, onClose, onSaved, onDownloadPdf 
         </div>
 
         <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Member Photo</p>
-        <div className="mt-2 flex flex-wrap items-center gap-4">
-          {photoPreview ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoPreview} alt="Member photo" className="h-24 w-24 rounded-xl border border-zinc-700 object-cover" />
-          ) : <p className="text-xs text-zinc-500">No photo stored.</p>}
-          <div>
-            <label className={labelCls}>Re-upload / Replace Photo (image, max 3 MB)</label>
-            <input type="file" accept="image/*" onChange={(e) => onPhotoChange(e.target.files?.[0] || null)} className="text-xs text-zinc-300" />
-            {newPhoto ? <p className="mt-1 text-[11px] text-zinc-400">New: {newPhoto.name}</p> : null}
-          </div>
+        <div className="mt-2">
+          <label className={labelCls}>Photo (Camera or Files — image, max 3 MB)</label>
+          <PhotoUploadInput previewUrl={photoPreview} onFileChange={onPhotoChange} maxSizeMb={3} />
+          {newPhoto ? <p className="mt-1 text-[11px] text-zinc-400">New: {newPhoto.name}</p> : null}
         </div>
 
         {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
@@ -1010,15 +1005,8 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
         <p className="mt-4 text-xs font-bold uppercase tracking-wide text-brand-orange">Photo &amp; Documents (emailed with admission PDF for records)</p>
         <div className="mt-2 grid gap-3 sm:grid-cols-2">
           <div>
-            <label className={labelCls}>Member Photo * (image, max 3 MB)</label>
-            <input type="file" accept="image/*" onChange={(e) => onPhotoChange(e.target.files?.[0] || null)} className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-xs text-zinc-300" />
-            {photoPreview ? (
-              <div className="mt-2 flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={photoPreview} alt="Photo preview" className="h-24 w-24 rounded-xl border border-zinc-700 object-cover" />
-                <button type="button" onClick={() => onPhotoChange(null)} className="text-xs text-red-300 underline">Remove photo</button>
-              </div>
-            ) : <p className="mt-1 text-[11px] text-zinc-500">Photo is required. Preview will appear here.</p>}
+            <label className={labelCls}>Member Photo *</label>
+            <PhotoUploadInput previewUrl={photoPreview} onFileChange={onPhotoChange} maxSizeMb={3} />
           </div>
           <div>
             <label className={labelCls}>ID / Document (PDF or image, optional)</label>

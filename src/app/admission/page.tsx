@@ -5,6 +5,7 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import SiteHeader from "@/components/SiteHeader";
 import SiteFooter from "@/components/SiteFooter";
 import CheckSpamNote from "@/components/CheckSpamNote";
+import PhotoUploadInput from "@/components/PhotoUploadInput";
 
 type Pkg = {
   package_id: string;
@@ -267,15 +268,8 @@ export default function AdmissionPage() {
               <h2 className="text-lg font-bold text-white">Photo &amp; ID</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
-                  <label className={label}>Member Photo * (image, max 3 MB)</label>
-                  <input type="file" accept="image/*" onChange={(e) => onPhotoChange(e.target.files?.[0] || null)} className="w-full rounded-xl border border-zinc-700 bg-black p-2.5 text-sm text-zinc-300" />
-                  {photoPreview ? (
-                    <div className="mt-3 flex items-center gap-3">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={photoPreview} alt="Photo preview" className="h-24 w-24 rounded-xl border border-zinc-700 object-cover" />
-                      <button type="button" onClick={() => onPhotoChange(null)} className="text-xs text-red-300 underline">Remove photo</button>
-                    </div>
-                  ) : <p className="mt-1 text-xs text-zinc-500">Photo is required. Preview will appear here.</p>}
+                  <label className={label}>Member Photo *</label>
+                  <PhotoUploadInput previewUrl={photoPreview} onFileChange={onPhotoChange} maxSizeMb={3} />
                 </div>
                 <div>
                   <label className={label}>ID Card / Document (optional — PDF or image)</label>
