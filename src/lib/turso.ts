@@ -170,6 +170,7 @@ async function savePackage(pkg: Payload) {
     str(pkg.duration_unit || "day"),
     num(pkg.total_shakes),
     num(pkg.shake_validity),
+    pkg.validity_days !== undefined ? num(pkg.validity_days) : num(pkg.validityDays),
     regular,
     finalPrice,
     num(pkg.workout_amount),
@@ -181,11 +182,12 @@ async function savePackage(pkg: Payload) {
     pkg.featured === true || str(pkg.featured) === "true" ? "true" : "false",
   ];
   await run(
-    `INSERT INTO packages (package_id, package_name, package_type, duration_value, duration_unit, total_shakes, shake_validity, regular_price, final_price, workout_amount, nutrition_amount, discount, effective_from, active, display_order, featured)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    `INSERT INTO packages (package_id, package_name, package_type, duration_value, duration_unit, total_shakes, shake_validity, validity_days, regular_price, final_price, workout_amount, nutrition_amount, discount, effective_from, active, display_order, featured)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(package_id) DO UPDATE SET
        package_name=excluded.package_name, package_type=excluded.package_type, duration_value=excluded.duration_value,
        duration_unit=excluded.duration_unit, total_shakes=excluded.total_shakes, shake_validity=excluded.shake_validity,
+       validity_days=excluded.validity_days,
        regular_price=excluded.regular_price, final_price=excluded.final_price, workout_amount=excluded.workout_amount,
        nutrition_amount=excluded.nutrition_amount, discount=excluded.discount, effective_from=excluded.effective_from,
        active=excluded.active, display_order=excluded.display_order, featured=excluded.featured`,
@@ -334,41 +336,137 @@ async function upsertMember(payload: Payload): Promise<{ memberId: string; creat
   return { memberId, created: true };
 }
 
+function computeExpiryForPlan(startYmd: string, durationMonths: number, durationDays: number, validityDays?: number): string {
+  const v = num(validityDays);
+  if (v > 0) return addDaysYmd(startYmd, v - 1);
+  if (num(durationDays) > 0) return addDaysYmd(startYmd, num(durationDays) - 1);
+  return addDaysYmd(addMonthsClampedYmd(startYmd, num(durationMonths) || 1), -1);
+}
+
+function deriveSubscriptionStatusFrom(sub: Record<string, unknown>): string {
+  const current = str(sub.status).toUpperCase();
+  const payment = str(sub.payment_status).toUpperCase();
+  if (current === "CANCELLED" || payment === "CANCELLED") return "CANCELLED";
+  if (payment !== "PAID") return "PENDING_PAYMENT";
+  const start = str(sub.start_date);
+  if (start && start > todayIst()) return "SCHEDULED";
+  return deriveStatus(str(sub.expiry_date));
+}
+
+function pickPrimarySubscription(subs: Record<string, unknown>[]): Record<string, unknown> | null {
+  const live = subs.filter((s) => str(s.status).toUpperCase() !== "CANCELLED" && str(s.payment_status).toUpperCase() !== "CANCELLED");
+  if (!live.length) return null;
+  const paid = live.filter((s) => str(s.payment_status).toUpperCase() === "PAID");
+  const pool = paid.length ? paid : live;
+  return pool.reduce((best, cur) => (str(cur.expiry_date) > str(best.expiry_date) ? cur : best), pool[0]);
+}
+
+async function insertPaymentRow(args: {
+  memberId: string;
+  subscriptionId: string;
+  invoiceId: string;
+  amountDue: number;
+  amountPaid: number;
+  paymentStatus: string;
+  paymentMethod: string;
+  paymentReference: string;
+  paymentDate?: string;
+  recordedBy: string;
+}) {
+  const paymentId = await nextId("payments", "payment_id", "LU-PAY-", 7);
+  const statusLabel = args.paymentStatus.toUpperCase() === "PAID" ? "Paid" : "Partially Paid";
+  await run(
+    "INSERT INTO payments (payment_id, member_id, invoice_id, purchase_type, purchase_reference, amount_due, amount_paid, payment_method, payment_reference, payment_date, payment_status, recorded_by, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    [
+      paymentId,
+      args.memberId,
+      args.invoiceId || "",
+      "Subscription",
+      args.subscriptionId,
+      num(args.amountDue),
+      num(args.amountPaid),
+      args.paymentMethod || "Cash",
+      args.paymentReference || "",
+      args.paymentDate || todayIst(),
+      statusLabel,
+      args.recordedBy || "admin",
+      nowIst(),
+    ]
+  );
+  return paymentId;
+}
+
+async function updateInvoicePaid(invoiceId: string, fee: number, paid: number) {
+  if (!invoiceId) return;
+  const outstanding = Math.max(0, num(fee) - num(paid));
+  const status = outstanding <= 0 ? "Paid" : num(paid) > 0 ? "Partially Paid" : "Pending";
+  await run("UPDATE invoices SET paid_amount = ?, outstanding_amount = ?, invoice_status = ? WHERE invoice_id = ?", [num(paid), outstanding, status, invoiceId]);
+}
+
 async function createSubscriptionCore(payload: Payload) {
+  await ensureSchema();
   const memberId = str(payload.memberId).trim();
   if (!memberId) return { ok: false, message: "Member is required." };
   let planName = str(payload.planName).trim();
   let durationMonths = num(payload.durationMonths);
   let durationDays = num(payload.durationDays);
-  let feeAmount = num(payload.feeAmount);
+  let validityDays = num(payload.validityDays);
+  let feeAmount = payload.feeAmount !== undefined && payload.feeAmount !== "" ? num(payload.feeAmount) : 0;
+  let packageId = str(payload.packageId || "").trim();
 
-  if (payload.packageId) {
-    const pkg = await getPackageById(str(payload.packageId));
+  if (packageId) {
+    const pkg = await getPackageById(packageId);
     if (pkg) {
       if (!planName) planName = str(pkg.package_name);
       if (!feeAmount) feeAmount = num(pkg.final_price);
-      if (!durationMonths && !durationDays) {
+      if (!durationMonths && !durationDays && !validityDays) {
         if (str(pkg.duration_unit) === "month") durationMonths = num(pkg.duration_value) || 1;
         else durationDays = num(pkg.duration_value) || 30;
       }
+      if (!validityDays) validityDays = num(pkg.validity_days);
     }
   }
   if (!planName) return { ok: false, message: "Plan name is required." };
-  if (!durationMonths && !durationDays) return { ok: false, message: "Plan duration is required." };
+  if (!durationMonths && !durationDays && !validityDays) return { ok: false, message: "Plan duration is required." };
+  if (feeAmount <= 0) return { ok: false, message: "Fee amount is required." };
 
   const startDate = str(payload.startDate || todayIst());
-  const expiryDate = computeSubscriptionExpiry(startDate, durationMonths, durationDays);
-  const amountPaid = payload.amountPaid !== undefined && payload.amountPaid !== "" ? num(payload.amountPaid) : feeAmount;
+  const expiryDate = computeExpiryForPlan(startDate, durationMonths, durationDays, validityDays);
+  const amountPaid = payload.amountPaid !== undefined && payload.amountPaid !== "" ? num(payload.amountPaid) : 0;
   const paymentStatus = amountPaid >= feeAmount ? "PAID" : amountPaid > 0 ? "PARTIAL" : "PENDING";
-  const status = deriveStatus(expiryDate);
+  const provisional = { status: "ACTIVE", payment_status: paymentStatus, start_date: startDate, expiry_date: expiryDate };
+  const status = deriveSubscriptionStatusFrom(provisional);
   const id = await nextId("member_subscriptions", "subscription_id", "LU-SUB-", 5);
   const now = nowIst();
+
+  const invoice = await createInvoiceWithItems(
+    memberId,
+    [{ description: `${planName} (${startDate} to ${expiryDate})`, category: "Membership", quantity: 1, unitPrice: feeAmount, discount: 0, netAmount: feeAmount }],
+    0,
+    feeAmount
+  );
+  await updateInvoicePaid(invoice.invoiceId, feeAmount, amountPaid);
+  if (amountPaid > 0) {
+    await insertPaymentRow({
+      memberId,
+      subscriptionId: id,
+      invoiceId: invoice.invoiceId,
+      amountDue: feeAmount,
+      amountPaid,
+      paymentStatus,
+      paymentMethod: str(payload.paymentMethod || "Cash"),
+      paymentReference: str(payload.paymentReference || ""),
+      recordedBy: str(payload.recordedBy || "admin"),
+    });
+  }
+
   await run(
-    `INSERT INTO member_subscriptions (subscription_id, member_id, plan_name, duration_months, duration_days, start_date, expiry_date, fee_amount, amount_paid, payment_status, status, payment_method, notes, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO member_subscriptions (subscription_id, member_id, package_id, plan_name, duration_months, duration_days, start_date, expiry_date, fee_amount, amount_paid, payment_status, status, payment_method, notes, auto_renew, renewed_from, renewal_kind, due_date, renewal_notified_at, renewal_reminder_last_sent_date, cancelled_reason, invoice_id, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       id,
       memberId,
+      packageId,
       planName,
       durationMonths,
       durationDays,
@@ -380,19 +478,40 @@ async function createSubscriptionCore(payload: Payload) {
       status,
       str(payload.paymentMethod || "Cash"),
       str(payload.notes || ""),
+      payload.autoRenew === false ? "false" : "true",
+      str(payload.renewedFrom || ""),
+      str(payload.renewalKind || "MANUAL").toUpperCase() === "AUTO" ? "AUTO" : "MANUAL",
+      str(payload.dueDate || ""),
+      str(payload.renewalNotifiedAt || ""),
+      str(payload.renewalReminderLastSentDate || ""),
+      str(payload.cancelledReason || ""),
+      invoice.invoiceId,
       now,
       now,
     ]
   );
-  return { ok: true, subscriptionId: id, memberId, planName, startDate, expiryDate, status, paymentStatus };
+  return {
+    ok: true,
+    subscriptionId: id,
+    memberId,
+    planName,
+    startDate,
+    expiryDate,
+    feeAmount,
+    amountPaid,
+    outstanding: Math.max(0, feeAmount - amountPaid),
+    status,
+    paymentStatus,
+    invoiceId: invoice.invoiceId,
+    invoiceNumber: invoice.invoiceNumber,
+  };
 }
 
 async function refreshSubscriptionStatuses() {
-  const subs = await rows("SELECT subscription_id, expiry_date, status FROM member_subscriptions");
+  const subs = await rows("SELECT * FROM member_subscriptions");
   for (const s of subs) {
     const current = str(s.status).toUpperCase();
-    if (current === "CANCELLED") continue;
-    const derived = deriveStatus(str(s.expiry_date));
+    const derived = deriveSubscriptionStatusFrom(s);
     if (current !== derived) {
       await run("UPDATE member_subscriptions SET status = ?, updated_at = ? WHERE subscription_id = ?", [
         derived,
@@ -481,6 +600,28 @@ async function updateMemberPipeline(memberId: string, stage: string) {
   const existing = await rows("SELECT member_status FROM members WHERE member_id = ? LIMIT 1", [memberId]);
   if (!existing.length) return { ok: false, message: "Member not found." };
   await run("UPDATE members SET member_status = ?, updated_at = ? WHERE member_id = ?", [st, nowIst(), memberId]);
+  if (st !== "ACTIVE") {
+    const allSubs = await rows("SELECT * FROM member_subscriptions");
+    for (const s of allSubs) {
+      if (str(s.member_id) !== memberId) continue;
+      const kind = str(s.renewal_kind).toUpperCase();
+      const paid = str(s.payment_status).toUpperCase() === "PAID";
+      const cancelled = str(s.status).toUpperCase() === "CANCELLED" || str(s.payment_status).toUpperCase() === "CANCELLED";
+      if (kind === "AUTO" && !paid && !cancelled) {
+        await run("UPDATE member_subscriptions SET status = 'CANCELLED', payment_status = 'CANCELLED', cancelled_reason = ?, auto_renew = 'false', updated_at = ? WHERE subscription_id = ?", [
+          `Member moved to ${st}`,
+          nowIst(),
+          str(s.subscription_id),
+        ]);
+        if (str(s.invoice_id)) {
+          await run("UPDATE invoices SET invoice_status = 'Cancelled', outstanding_amount = 0 WHERE invoice_id = ?", [str(s.invoice_id)]);
+        }
+        await appendAudit("admin", "admin", "CANCEL_AUTO_RENEWAL", "MemberSubscription", str(s.subscription_id), "PENDING", "CANCELLED", `Member moved to ${st}`);
+      } else if (!cancelled) {
+        await run("UPDATE member_subscriptions SET auto_renew = 'false', updated_at = ? WHERE subscription_id = ?", [nowIst(), str(s.subscription_id)]);
+      }
+    }
+  }
   await appendAudit("admin", "admin", "UPDATE_MEMBER_PIPELINE", "Member", memberId, str(existing[0].member_status), st, "");
   return { ok: true, message: "Pipeline updated to " + st + "." };
 }
@@ -493,55 +634,180 @@ async function listMemberSubscriptions() {
   for (const m of members) memberById[str(m.member_id)] = m;
   const result = subs.map((s) => {
     const m = memberById[str(s.member_id)] || {};
-    const cancelled = str(s.status).toUpperCase() === "CANCELLED";
+    const cancelled = str(s.status).toUpperCase() === "CANCELLED" || str(s.payment_status).toUpperCase() === "CANCELLED";
     return {
       ...s,
       member_name: str(m.full_name),
       mobile: str(m.mobile),
       email: str(m.email),
       days_left: cancelled ? null : daysLeft(s.expiry_date),
+      outstanding: Math.max(0, num(s.fee_amount) - num(s.amount_paid)),
     };
   });
   return { ok: true, subscriptions: result };
 }
 
 async function renewMemberSubscription(subscriptionId: string, payload: Payload) {
-  const existing = await rows("SELECT * FROM member_subscriptions WHERE subscription_id = ? LIMIT 1", [str(subscriptionId)]);
-  if (!existing.length) return { ok: false, message: "Subscription not found." };
-  const old = existing[0];
+  await ensureSchema();
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const old = allSubs.find((s) => str(s.subscription_id) === str(subscriptionId));
+  if (!old) return { ok: false, message: "Subscription not found." };
   let startDate = str(payload.startDate);
   if (!startDate) {
     const oldExpiry = str(old.expiry_date);
     const today = todayIst();
     startDate = oldExpiry && oldExpiry >= today ? addDaysYmd(oldExpiry, 1) : today;
   }
+  const packageId = str(payload.packageId || payload.package_id || old.package_id || "").trim();
+  const pkg = packageId ? await getPackageById(packageId) : null;
+  const planName = str(payload.planName || (pkg ? str(pkg.package_name) : "") || old.plan_name);
+  let durationMonths = payload.durationMonths !== undefined ? num(payload.durationMonths) : num(old.duration_months);
+  let durationDays = payload.durationDays !== undefined ? num(payload.durationDays) : num(old.duration_days);
+  let validityDays = payload.validityDays !== undefined ? num(payload.validityDays) : pkg ? num(pkg.validity_days) : 0;
+  if (pkg && payload.durationMonths === undefined && payload.durationDays === undefined) {
+    if (str(pkg.duration_unit) === "month") {
+      durationMonths = num(pkg.duration_value) || 1;
+      durationDays = 0;
+    } else {
+      durationDays = num(pkg.duration_value) || 30;
+      durationMonths = 0;
+    }
+  }
+  if (payload.validityDays === undefined && pkg && num(pkg.validity_days) > 0) validityDays = num(pkg.validity_days);
+  const feeAmount =
+    payload.feeAmount !== undefined && payload.feeAmount !== ""
+      ? num(payload.feeAmount)
+      : pkg
+        ? num(pkg.final_price)
+        : num(old.fee_amount);
   return createSubscriptionCore({
     memberId: old.member_id,
-    planName: payload.planName || old.plan_name,
-    durationMonths: payload.durationMonths !== undefined ? payload.durationMonths : old.duration_months,
-    durationDays: payload.durationDays !== undefined ? payload.durationDays : old.duration_days,
-    feeAmount: payload.feeAmount !== undefined ? payload.feeAmount : old.fee_amount,
-    amountPaid: payload.amountPaid !== undefined ? payload.amountPaid : payload.feeAmount !== undefined ? payload.feeAmount : old.fee_amount,
+    packageId,
+    planName,
+    durationMonths,
+    durationDays,
+    validityDays,
+    feeAmount,
+    amountPaid: payload.amountPaid !== undefined && payload.amountPaid !== "" ? num(payload.amountPaid) : 0,
     startDate,
-    paymentMethod: payload.paymentMethod || old.payment_method,
+    paymentMethod: payload.paymentMethod || old.payment_method || "Cash",
+    paymentReference: payload.paymentReference || "",
+    recordedBy: payload.recordedBy || "admin",
     notes: payload.notes || "Renewal",
+    autoRenew: payload.autoRenew !== false && str(payload.autoRenew) !== "false",
+    renewedFrom: str(old.subscription_id),
+    renewalKind: "MANUAL",
+    dueDate: payload.dueDate || "",
   });
 }
 
-async function updateSubscriptionStatus(subscriptionId: string, status: string) {
+async function updateSubscriptionStatus(subscriptionId: string, status: string, reason?: string) {
+  await ensureSchema();
   const st = str(status).toUpperCase();
   if (["ACTIVE", "CANCELLED"].indexOf(st) === -1) return { ok: false, message: "Invalid status." };
-  const existing = await rows("SELECT expiry_date FROM member_subscriptions WHERE subscription_id = ? LIMIT 1", [
-    str(subscriptionId),
-  ]);
-  if (!existing.length) return { ok: false, message: "Subscription not found." };
-  const finalStatus = st === "CANCELLED" ? "CANCELLED" : deriveStatus(str(existing[0].expiry_date));
-  await run("UPDATE member_subscriptions SET status = ?, updated_at = ? WHERE subscription_id = ?", [
-    finalStatus,
-    nowIst(),
-    str(subscriptionId),
-  ]);
-  return { ok: true, message: "Subscription status updated to " + finalStatus + "." };
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const sub = allSubs.find((s) => str(s.subscription_id) === str(subscriptionId));
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  if (st === "CANCELLED") {
+    await run("UPDATE member_subscriptions SET status = 'CANCELLED', cancelled_reason = ?, auto_renew = 'false', updated_at = ? WHERE subscription_id = ?", [str(reason || "Cancelled by admin"), nowIst(), str(subscriptionId)]);
+  } else {
+    const derived = deriveSubscriptionStatusFrom({ ...sub, status: "ACTIVE" });
+    await run("UPDATE member_subscriptions SET status = ?, cancelled_reason = '', updated_at = ? WHERE subscription_id = ?", [derived, nowIst(), str(subscriptionId)]);
+  }
+  await appendAudit("admin", "admin", st === "CANCELLED" ? "CANCEL_SUBSCRIPTION" : "REACTIVATE_SUBSCRIPTION", "MemberSubscription", str(subscriptionId), str(sub.status), st, str(reason || ""));
+  return { ok: true, message: `Subscription ${st === "CANCELLED" ? "cancelled" : "reactivated"}.` };
+}
+
+async function voidSubscription(payload: Payload) {
+  await ensureSchema();
+  const id = str(payload.subscriptionId ?? payload.subscription_id);
+  const reason = str(payload.reason || "").trim();
+  if (!id) return { ok: false, message: "Subscription ID is required." };
+  if (!reason) return { ok: false, message: "Reason is required to void a subscription." };
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const sub = allSubs.find((s) => str(s.subscription_id) === id);
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  await run("UPDATE member_subscriptions SET status = 'CANCELLED', payment_status = 'CANCELLED', cancelled_reason = ?, auto_renew = 'false', updated_at = ? WHERE subscription_id = ?", [reason, nowIst(), id]);
+  if (str(sub.invoice_id)) {
+    await run("UPDATE invoices SET invoice_status = 'Cancelled', outstanding_amount = 0 WHERE invoice_id = ?", [str(sub.invoice_id)]);
+  }
+  if (str(sub.renewed_from)) {
+    await run("UPDATE member_subscriptions SET auto_renew = 'false' WHERE subscription_id = ?", [str(sub.renewed_from)]);
+  }
+  await appendAudit("admin", "admin", "VOID_SUBSCRIPTION", "MemberSubscription", id, `${str(sub.payment_status)}/${str(sub.amount_paid)}`, "VOIDED", reason);
+  return { ok: true, message: "Subscription voided. It is excluded from collected and outstanding." };
+}
+
+async function deleteSubscription(payload: Payload) {
+  await ensureSchema();
+  const id = str(payload.subscriptionId ?? payload.subscription_id);
+  const reason = str(payload.reason || "").trim();
+  if (!id) return { ok: false, message: "Subscription ID is required." };
+  if (!reason) return { ok: false, message: "Reason is required to delete a subscription." };
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const sub = allSubs.find((s) => str(s.subscription_id) === id);
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  const paid = num(sub.amount_paid);
+  const isCancelled = str(sub.status).toUpperCase() === "CANCELLED" || str(sub.payment_status).toUpperCase() === "CANCELLED";
+  if ((paid > 0 || str(sub.payment_status).toUpperCase() === "PAID") && !isCancelled) {
+    return { ok: false, message: "Paid subscriptions cannot be deleted. Use Void instead to preserve the audit trail." };
+  }
+  if (str(sub.invoice_id)) {
+    await run("DELETE FROM invoice_items WHERE invoice_id = ?", [str(sub.invoice_id)]);
+    await run("DELETE FROM invoices WHERE invoice_id = ?", [str(sub.invoice_id)]);
+  }
+  await run("DELETE FROM member_subscriptions WHERE subscription_id = ?", [id]);
+  if (str(sub.renewed_from)) {
+    await run("UPDATE member_subscriptions SET auto_renew = 'false' WHERE subscription_id = ?", [str(sub.renewed_from)]);
+  }
+  await appendAudit("admin", "admin", "DELETE_SUBSCRIPTION", "MemberSubscription", id, `${str(sub.plan_name)} ${str(sub.fee_amount)}`, "DELETED", reason);
+  return { ok: true, message: "Subscription deleted." };
+}
+
+async function recordSubscriptionPayment(payload: Payload) {
+  await ensureSchema();
+  const id = str(payload.subscriptionId ?? payload.subscription_id);
+  const amount = num(payload.amountPaid ?? payload.amount);
+  const method = str(payload.paymentMethod || "Cash");
+  const reference = str(payload.paymentReference || "");
+  const recordedBy = str(payload.recordedBy || "admin");
+  if (!id) return { ok: false, message: "Subscription ID is required." };
+  if (amount <= 0) return { ok: false, message: "Payment amount must be greater than zero." };
+  const allSubs = await rows("SELECT * FROM member_subscriptions");
+  const sub = allSubs.find((s) => str(s.subscription_id) === id);
+  if (!sub) return { ok: false, message: "Subscription not found." };
+  if (str(sub.status).toUpperCase() === "CANCELLED") return { ok: false, message: "Cannot record payment on a cancelled/void subscription." };
+  const fee = num(sub.fee_amount);
+  const currentPaid = num(sub.amount_paid);
+  const newPaid = Math.min(fee, currentPaid + amount);
+  const paymentStatus = newPaid >= fee ? "PAID" : newPaid > 0 ? "PARTIAL" : "PENDING";
+  const newStatus = deriveSubscriptionStatusFrom({ ...sub, payment_status: paymentStatus });
+  await run("UPDATE member_subscriptions SET amount_paid = ?, payment_status = ?, status = ?, payment_method = ?, updated_at = ? WHERE subscription_id = ?", [newPaid, paymentStatus, newStatus, method, nowIst(), id]);
+  const invoiceId = str(sub.invoice_id);
+  if (invoiceId) await updateInvoicePaid(invoiceId, fee, newPaid);
+  const paymentId = await insertPaymentRow({
+    memberId: str(sub.member_id),
+    subscriptionId: id,
+    invoiceId,
+    amountDue: fee,
+    amountPaid: amount,
+    paymentStatus: newStatus === "PAID" ? "PAID" : "PARTIAL",
+    paymentMethod: method,
+    paymentReference: reference,
+    paymentDate: str(payload.paymentDate || todayIst()),
+    recordedBy,
+  });
+  await appendAudit(recordedBy, "admin", "RECORD_SUBSCRIPTION_PAYMENT", "MemberSubscription", id, String(currentPaid), String(newPaid), method);
+  return {
+    ok: true,
+    message: paymentStatus === "PAID" ? "Payment confirmed. Subscription is paid." : "Partial payment recorded. Balance is outstanding.",
+    paymentId,
+    subscriptionId: id,
+    amountPaid: newPaid,
+    outstanding: Math.max(0, fee - newPaid),
+    paymentStatus,
+    status: newStatus,
+  };
 }
 
 async function listMembershipPipeline() {
@@ -553,18 +819,17 @@ async function listMembershipPipeline() {
   const admissionByMember: Record<string, Record<string, unknown>> = {};
   for (const a of admissions) admissionByMember[str(a.member_id)] = a;
 
-  const latestSubByMember: Record<string, Record<string, unknown>> = {};
+  const subsByMember: Record<string, Record<string, unknown>[]> = {};
   for (const s of subs) {
     const key = str(s.member_id);
-    if (!latestSubByMember[key] || str(s.expiry_date) > str(latestSubByMember[key].expiry_date)) {
-      latestSubByMember[key] = s;
-    }
+    if (!subsByMember[key]) subsByMember[key] = [];
+    subsByMember[key].push(s);
   }
 
   const result = members.map((m) => {
     const adm = admissionByMember[str(m.member_id)] || {};
-    const sub = latestSubByMember[str(m.member_id)] || null;
-    const cancelled = sub && str(sub.status).toUpperCase() === "CANCELLED";
+    const sub = pickPrimarySubscription(subsByMember[str(m.member_id)] || []);
+    const cancelled = sub ? str(sub.status).toUpperCase() === "CANCELLED" || str(sub.payment_status).toUpperCase() === "CANCELLED" : true;
     return {
       member_id: m.member_id,
       full_name: m.full_name,
@@ -598,15 +863,21 @@ async function getMembershipSummary() {
   let activeSubs = 0;
   let expiringSoon = 0;
   let expired = 0;
+  let pendingPayment = 0;
   let collected = 0;
   let outstanding = 0;
   for (const sub of subs) {
     const status = str(sub.status).toUpperCase();
-    if (status === "ACTIVE") activeSubs++;
-    else if (status === "EXPIRING_SOON") {
-      activeSubs++;
-      expiringSoon++;
-    } else if (status === "EXPIRED") expired++;
+    const pay = str(sub.payment_status).toUpperCase();
+    if (status === "CANCELLED" || pay === "CANCELLED") continue;
+    if (pay === "PAID") {
+      if (status === "ACTIVE" || status === "EXPIRING_SOON" || status === "SCHEDULED") {
+        activeSubs++;
+        if (status === "EXPIRING_SOON") expiringSoon++;
+      } else if (status === "EXPIRED") expired++;
+    } else {
+      pendingPayment++;
+    }
     collected += num(sub.amount_paid);
     outstanding += Math.max(0, num(sub.fee_amount) - num(sub.amount_paid));
   }
@@ -624,6 +895,7 @@ async function getMembershipSummary() {
     activeSubscriptions: activeSubs,
     expiringSoon,
     expiredSubscriptions: expired,
+    pendingPayment,
     totalCollected: collected,
     outstanding,
     activeMembers,
@@ -675,7 +947,15 @@ export async function tryTursoAction(payload: Payload): Promise<ActionResult | n
       case "renewMemberSubscription":
         return { ok: true, status: 200, data: await renewMemberSubscription(str(payload.subscriptionId), (payload.plan as Payload) || {}) };
       case "updateSubscriptionStatus":
-        return { ok: true, status: 200, data: await updateSubscriptionStatus(str(payload.subscriptionId), str(payload.status)) };
+        return { ok: true, status: 200, data: await updateSubscriptionStatus(str(payload.subscriptionId), str(payload.status), payload.reason !== undefined ? str(payload.reason) : undefined) };
+      case "voidSubscription":
+        return { ok: true, status: 200, data: await voidSubscription(payload) };
+      case "deleteSubscription":
+        return { ok: true, status: 200, data: await deleteSubscription(payload) };
+      case "recordSubscriptionPayment":
+        return { ok: true, status: 200, data: await recordSubscriptionPayment(payload) };
+      case "processAutoRenewals":
+        return { ok: true, status: 200, data: await processAutoRenewals(payload) };
       case "listMembershipPipeline":
         return { ok: true, status: 200, data: await listMembershipPipeline() };
       case "getMembershipSummary":
@@ -840,6 +1120,19 @@ async function ensureSchema(): Promise<void> {
       await run("CREATE UNIQUE INDEX IF NOT EXISTS idx_attendance_holidays_unique ON attendance_holidays(holiday_date, batch)");
       await ensureColumnExists("members", "batch", "TEXT");
       await ensureColumnExists("admissions", "batch", "TEXT");
+      await ensureColumnExists("packages", "validity_days", "INTEGER");
+      await ensureColumnExists("member_subscriptions", "package_id", "TEXT");
+      await ensureColumnExists("member_subscriptions", "auto_renew", "TEXT");
+      await ensureColumnExists("member_subscriptions", "renewed_from", "TEXT");
+      await ensureColumnExists("member_subscriptions", "renewal_kind", "TEXT");
+      await ensureColumnExists("member_subscriptions", "due_date", "TEXT");
+      await ensureColumnExists("member_subscriptions", "renewal_notified_at", "TEXT");
+      await ensureColumnExists("member_subscriptions", "renewal_reminder_last_sent_date", "TEXT");
+      await ensureColumnExists("member_subscriptions", "cancelled_reason", "TEXT");
+      await ensureColumnExists("member_subscriptions", "invoice_id", "TEXT");
+      await run("UPDATE packages SET validity_days = CAST(duration_value AS INTEGER) WHERE (validity_days IS NULL OR validity_days = 0) AND duration_unit = 'day'");
+      await run("DELETE FROM member_subscriptions WHERE rowid NOT IN (SELECT MIN(rowid) FROM member_subscriptions GROUP BY subscription_id)");
+      await run("CREATE UNIQUE INDEX IF NOT EXISTS idx_member_subscriptions_id ON member_subscriptions(subscription_id)");
       const admins = await rows("SELECT email FROM admin_users");
       if (admins.length === 0) {
         for (const e of ["sayaliwani97@gmail.com", "parin11@gmail.com"]) {
@@ -1873,10 +2166,11 @@ async function computeAttendanceData(payload: Payload) {
 
   const admByMember: Record<string, Record<string, unknown>> = {};
   for (const a of admissions) admByMember[str(a.member_id)] = a;
-  const latestSub: Record<string, Record<string, unknown>> = {};
+  const subsByMember: Record<string, Record<string, unknown>[]> = {};
   for (const s of subs) {
     const k = str(s.member_id);
-    if (!latestSub[k] || str(s.expiry_date) > str(latestSub[k].expiry_date)) latestSub[k] = s;
+    if (!subsByMember[k]) subsByMember[k] = [];
+    subsByMember[k].push(s);
   }
   const attByMember: Record<string, Record<string, unknown>> = {};
   for (const a of attendance) attByMember[str(a.member_id)] = a;
@@ -1889,7 +2183,7 @@ async function computeAttendanceData(payload: Payload) {
     const adm = admByMember[memberId] || {};
     const batch = str(m.batch || adm.batch || "");
     if (batchFilter && batch !== batchFilter) continue;
-    const sub = latestSub[memberId] || null;
+    const sub = pickPrimarySubscription(subsByMember[memberId] || []);
     const att = attByMember[memberId] || null;
     const batchHoliday = dayHolidays.find((h) => str(h.batch || "") !== "" && str(h.batch) === batch);
     const isHoliday = holidayAll || Boolean(batchHoliday);
@@ -2385,3 +2679,161 @@ async function getMonthlyAttendanceReport(payload: Payload) {
     summary: { totalMembers: result.length, totalPresent: sumPresent, totalAbsent: sumAbsent, averagePercent: avgPercent },
   };
 }
+
+async function processAutoRenewals(payload: Payload) {
+  await ensureSchema();
+  const asOf = str(payload.asOfDate || todayIst());
+  const dryRun = payload.dryRun === true || str(payload.dryRun).toLowerCase() === "true";
+  const actor = str(payload.actor || "system");
+  const enabledSetting = await getSetting("auto_renewal_enabled");
+  const enabled = enabledSetting === "" ? true : enabledSetting.toLowerCase() !== "false";
+  const daysBefore = await getSettingNumber("auto_renewal_days_before", 3);
+
+  await refreshSubscriptionStatuses();
+  const members = await rows("SELECT * FROM members");
+  const memberById: Record<string, Record<string, unknown>> = {};
+  for (const m of members) memberById[str(m.member_id)] = m;
+  const packages = await rows("SELECT * FROM packages");
+  const pkgById: Record<string, Record<string, unknown>> = {};
+  for (const p of packages) pkgById[str(p.package_id)] = p;
+  let subs = await rows("SELECT * FROM member_subscriptions");
+
+  let created = 0;
+  let remindersSent = 0;
+  let cancelled = 0;
+  let skipped = 0;
+  const emails: Record<string, unknown>[] = [];
+  const details: Record<string, unknown>[] = [];
+
+  // 1) Close pending auto-renewals for inactive pipeline members + send daily reminders for pending ones
+  for (const sub of subs) {
+    if (str(sub.renewal_kind).toUpperCase() !== "AUTO") continue;
+    if (str(sub.status).toUpperCase() === "CANCELLED" || str(sub.payment_status).toUpperCase() === "CANCELLED") continue;
+    if (str(sub.payment_status).toUpperCase() === "PAID") continue;
+    const member = memberById[str(sub.member_id)];
+    const pipeline = member ? normalizePipelineStage(member.member_status) : "DISCONTINUED";
+    if (pipeline !== "ACTIVE") {
+      if (!dryRun) {
+        await run("UPDATE member_subscriptions SET status = 'CANCELLED', payment_status = 'CANCELLED', cancelled_reason = ?, updated_at = ? WHERE subscription_id = ?", [
+          `Member pipeline ${pipeline}`,
+          nowIst(),
+          str(sub.subscription_id),
+        ]);
+      }
+      cancelled++;
+      continue;
+    }
+    if (!member) continue;
+    const paymentStatus = str(sub.payment_status).toUpperCase();
+    if (paymentStatus !== "PENDING" && paymentStatus !== "PARTIAL") continue;
+    const notifiedDate = str(sub.renewal_notified_at).slice(0, 10);
+    if (notifiedDate === asOf) continue; // initial fees-due email already sent today
+    if (str(sub.renewal_reminder_last_sent_date) === asOf) continue;
+    if (!str(member.email)) continue;
+    remindersSent++;
+    emails.push({
+      type: "reminder",
+      subscriptionId: str(sub.subscription_id),
+      to: str(member.email),
+      memberName: str(member.full_name),
+      planName: str(sub.plan_name),
+      startDate: str(sub.start_date),
+      expiryDate: str(sub.expiry_date),
+      feeAmount: num(sub.fee_amount),
+      amountPaid: num(sub.amount_paid),
+      outstanding: Math.max(0, num(sub.fee_amount) - num(sub.amount_paid)),
+      dueDate: str(sub.due_date || sub.expiry_date),
+    });
+    if (!dryRun) {
+      await run("UPDATE member_subscriptions SET renewal_reminder_last_sent_date = ?, updated_at = ? WHERE subscription_id = ?", [asOf, nowIst(), str(sub.subscription_id)]);
+    }
+  }
+
+  // 2) Create auto-renewals 3 days (configurable) before expiry for active members
+  if (enabled) {
+    const byMember: Record<string, Record<string, unknown>[]> = {};
+    for (const s of subs) {
+      const k = str(s.member_id);
+      if (!byMember[k]) byMember[k] = [];
+      byMember[k].push(s);
+    }
+    for (const member of members) {
+      const pipeline = normalizePipelineStage(member.member_status);
+      if (pipeline !== "ACTIVE") continue;
+      const memberId = str(member.member_id);
+      const memberSubs = (byMember[memberId] || []).filter((s) => str(s.status).toUpperCase() !== "CANCELLED" && str(s.payment_status).toUpperCase() !== "CANCELLED");
+      const paidSubs = memberSubs.filter((s) => str(s.payment_status).toUpperCase() === "PAID");
+      if (!paidSubs.length) continue;
+      const current = paidSubs.reduce((best, cur) => (str(cur.expiry_date) > str(best.expiry_date) ? cur : best), paidSubs[0]);
+      if (str(current.auto_renew).toLowerCase() === "false") continue;
+      const left = daysLeft(str(current.expiry_date));
+      if (left > daysBefore) continue;
+      const existingRenewal = memberSubs.some((s) => str(s.renewed_from) === str(current.subscription_id));
+      if (existingRenewal) { skipped++; continue; }
+      const newerSub = memberSubs.some((s) => str(s.subscription_id) !== str(current.subscription_id) && str(s.expiry_date) > str(current.expiry_date));
+      if (newerSub) { skipped++; continue; }
+
+      const pkg = pkgById[str(current.package_id)] || packages.find((p) => str(p.package_name) === str(current.plan_name)) || null;
+      const planName = pkg ? str(pkg.package_name) : str(current.plan_name);
+      if (!planName) { skipped++; continue; }
+      const feeAmount = pkg ? num(pkg.final_price) : num(current.fee_amount);
+      if (feeAmount <= 0) { skipped++; continue; }
+      const startDate = addDaysYmd(str(current.expiry_date), 1);
+      const durationMonths = pkg && str(pkg.duration_unit) === "month" ? num(pkg.duration_value) || 1 : num(current.duration_months);
+      const durationDays = pkg && str(pkg.duration_unit) !== "month" ? num(pkg.duration_value) || 30 : num(current.duration_days);
+      const validityDays = pkg ? num(pkg.validity_days) : 0;
+      const expiryDate = computeExpiryForPlan(startDate, durationMonths, durationDays, validityDays);
+      const dueDate = str(current.expiry_date);
+
+      if (dryRun) {
+        created++;
+        details.push({ memberId, name: str(member.full_name), planName, startDate, expiryDate, feeAmount, dueDate });
+        continue;
+      }
+      const res = await createSubscriptionCore({
+        memberId,
+        packageId: pkg ? str(pkg.package_id) : str(current.package_id),
+        planName,
+        durationMonths,
+        durationDays,
+        validityDays,
+        feeAmount,
+        amountPaid: 0,
+        startDate,
+        paymentMethod: "Pending",
+        notes: "Auto renewal - fees due",
+        autoRenew: true,
+        renewedFrom: str(current.subscription_id),
+        renewalKind: "AUTO",
+        dueDate,
+        renewalNotifiedAt: nowIst(),
+        renewalReminderLastSentDate: asOf,
+      });
+      if (res.ok) {
+        created++;
+        details.push({ memberId, name: str(member.full_name), planName, startDate, expiryDate, feeAmount, dueDate, subscriptionId: res.subscriptionId });
+        if (str(member.email)) {
+          emails.push({
+            type: "fees_due",
+            subscriptionId: res.subscriptionId,
+            to: str(member.email),
+            memberName: str(member.full_name),
+            planName,
+            startDate,
+            expiryDate,
+            feeAmount,
+            amountPaid: 0,
+            outstanding: feeAmount,
+            dueDate,
+          });
+        }
+        await appendAudit(actor, "system", "AUTO_RENEWAL_CREATED", "MemberSubscription", str(res.subscriptionId), str(current.subscription_id), "PENDING_PAYMENT", "Auto renewal created");
+      } else {
+        skipped++;
+      }
+    }
+  }
+
+  return { ok: true, asOf, dryRun, enabled, daysBefore, created, remindersSent, cancelled, skipped, emails, details };
+}
+

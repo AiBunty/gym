@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw, Plus, Download, X, CalendarClock, UserPlus, ShieldCheck } from "lucide-react";
+import { TableToolbar, useTablePagination } from "@/components/admin/TableControls";
 
 type PipelineKey = "ACTIVE" | "ON_BREAK" | "DISCONTINUED";
 
@@ -45,6 +46,12 @@ type Subscription = {
   status: string;
   payment_method: string;
   days_left: string | number | null;
+  package_id?: string;
+  auto_renew?: string;
+  renewal_kind?: string;
+  renewed_from?: string;
+  cancelled_reason?: string;
+  outstanding?: string | number;
 };
 
 type Pkg = Record<string, unknown>;
@@ -92,6 +99,32 @@ export default function AdminMembersPage() {
   const [exporting, setExporting] = useState(false);
   const [dragOver, setDragOver] = useState<PipelineKey | null>(null);
   const [search, setSearch] = useState("");
+  const [subStatusFilter, setSubStatusFilter] = useState("ALL");
+  const [subPayFilter, setSubPayFilter] = useState("ALL");
+  const [renewTarget, setRenewTarget] = useState<Subscription | null>(null);
+  const [paymentTarget, setPaymentTarget] = useState<Subscription | null>(null);
+  const [confirmTarget, setConfirmTarget] = useState<{ type: "cancel" | "reactivate" | "void" | "delete"; subscription: Subscription } | null>(null);
+  const [runningRenewals, setRunningRenewals] = useState(false);
+
+  const admissionsPager = useTablePagination(
+    admissions,
+    (a) => [a.admission_id, a.member_id, a.full_name, a.mobile, a.batch, a.emergency_contact_name].join(" "),
+    50
+  );
+  const filteredSubscriptions = useMemo(
+    () =>
+      subscriptions.filter(
+        (s) =>
+          (subStatusFilter === "ALL" || String(s.status).toUpperCase() === subStatusFilter) &&
+          (subPayFilter === "ALL" || String(s.payment_status).toUpperCase() === subPayFilter)
+      ),
+    [subscriptions, subStatusFilter, subPayFilter]
+  );
+  const subsPager = useTablePagination(
+    filteredSubscriptions,
+    (s) => [s.subscription_id, s.member_id, s.member_name, s.mobile, s.plan_name, s.payment_status, s.status].join(" "),
+    50
+  );
 
   useEffect(() => {
     const stored = localStorage.getItem("admin_token");
@@ -225,6 +258,19 @@ export default function AdminMembersPage() {
     const d = await adminAction(token, "deleteAdmission", { admissionId });
     setMessage(d.message || (d.ok ? "Admission deleted." : "Failed."));
     loadAll(token);
+  };
+
+  const runAutoRenewals = async () => {
+    if (!window.confirm("Process auto-renewals now? This will create pending renewals due within the configured days and send Fees Due / reminder emails.")) return;
+    setRunningRenewals(true);
+    setMessage("");
+    try {
+      const d = await adminAction<{ created?: number; remindersSent?: number; cancelled?: number; skipped?: number; emailsSent?: number; emailsFailed?: number }>(token, "processAutoRenewals", { actor: "admin" });
+      if (d.ok === false) { setMessage(d.message || "Auto renewal run failed."); return; }
+      setMessage(`Auto renewals: ${d.created ?? 0} created, ${d.remindersSent ?? 0} reminders, ${d.cancelled ?? 0} cancelled, ${d.skipped ?? 0} skipped, ${d.emailsSent ?? 0} email(s) sent${d.emailsFailed ? `, ${d.emailsFailed} failed` : ""}.`);
+      loadAll(token);
+    } catch { setMessage("Network error."); }
+    finally { setRunningRenewals(false); }
   };
 
   const filtered = useMemo(() => {
@@ -419,13 +465,26 @@ export default function AdminMembersPage() {
         )}
 
         {tab === "admissions" && (
+          <div className="space-y-2">
+            <TableToolbar
+              query={admissionsPager.query}
+              onQueryChange={admissionsPager.setQuery}
+              pageSize={admissionsPager.pageSize}
+              onPageSizeChange={admissionsPager.setPageSize}
+              page={admissionsPager.page}
+              totalPages={admissionsPager.totalPages}
+              total={admissionsPager.total}
+              onPrev={() => admissionsPager.setPage(Math.max(1, admissionsPager.page - 1))}
+              onNext={() => admissionsPager.setPage(Math.min(admissionsPager.totalPages, admissionsPager.page + 1))}
+              placeholder="Search admissions (name, ID, mobile, batch)..."
+            />
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
                 <tr><th className="p-3">Admission</th><th className="p-3">Member</th><th className="p-3">Mobile</th><th className="p-3">Batch</th><th className="p-3">Emergency</th><th className="p-3">Liability</th><th className="p-3">Date</th><th className="p-3">Actions</th></tr>
               </thead>
               <tbody>
-                {admissions.map((a) => (
+                {admissionsPager.paged.map((a) => (
                   <tr key={String(a.admission_id)} className="border-t border-zinc-800">
                     <td className="p-3">{String(a.admission_id)}</td>
                     <td className="p-3">{String(a.full_name)} ({String(a.member_id)})</td>
@@ -447,40 +506,100 @@ export default function AdminMembersPage() {
               </tbody>
             </table>
           </div>
+          </div>
         )}
 
         {tab === "subscriptions" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select value={subStatusFilter} onChange={(e) => setSubStatusFilter(e.target.value)} className="rounded-xl border border-zinc-700 bg-black px-2 py-2 text-sm text-white">
+                <option value="ALL">All Statuses</option>
+                <option value="ACTIVE">Active</option>
+                <option value="SCHEDULED">Scheduled</option>
+                <option value="EXPIRING_SOON">Expiring Soon</option>
+                <option value="EXPIRED">Expired</option>
+                <option value="PENDING_PAYMENT">Payment Due</option>
+                <option value="CANCELLED">Cancelled / Void</option>
+              </select>
+              <select value={subPayFilter} onChange={(e) => setSubPayFilter(e.target.value)} className="rounded-xl border border-zinc-700 bg-black px-2 py-2 text-sm text-white">
+                <option value="ALL">All Payments</option>
+                <option value="PAID">Paid</option>
+                <option value="PARTIAL">Partial</option>
+                <option value="PENDING">Pending</option>
+                <option value="CANCELLED">Cancelled</option>
+              </select>
+              <button onClick={runAutoRenewals} disabled={runningRenewals} className="inline-flex items-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-3 py-2 text-sm font-semibold text-brand-orange disabled:opacity-50 sm:ml-auto">
+                {runningRenewals ? <Loader2 size={15} className="animate-spin" /> : null} {runningRenewals ? "Processing..." : "Run Auto Renewals"}
+              </button>
+            </div>
+            <TableToolbar
+              query={subsPager.query}
+              onQueryChange={subsPager.setQuery}
+              pageSize={subsPager.pageSize}
+              onPageSizeChange={subsPager.setPageSize}
+              page={subsPager.page}
+              totalPages={subsPager.totalPages}
+              total={subsPager.total}
+              onPrev={() => subsPager.setPage(Math.max(1, subsPager.page - 1))}
+              onNext={() => subsPager.setPage(Math.min(subsPager.totalPages, subsPager.page + 1))}
+              placeholder="Search subscriptions (member, mobile, plan, ID)..."
+            />
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">Subscription</th><th className="p-3">Member</th><th className="p-3">Plan</th><th className="p-3">Start</th><th className="p-3">Expiry</th><th className="p-3">Days Left</th><th className="p-3">Fee / Paid</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr>
+                <tr><th className="p-3">Subscription</th><th className="p-3">Member</th><th className="p-3">Plan</th><th className="p-3">Start</th><th className="p-3">Expiry</th><th className="p-3">Days Left</th><th className="p-3">Fee / Paid / Outstanding</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr>
               </thead>
               <tbody>
-                {subscriptions.map((s) => (
+                {subsPager.paged.map((s) => {
+                  const outstanding = Number(s.outstanding ?? Math.max(0, Number(s.fee_amount || 0) - Number(s.amount_paid || 0)));
+                  const isCancelled = String(s.status).toUpperCase() === "CANCELLED" || String(s.payment_status).toUpperCase() === "CANCELLED";
+                  const isPaid = String(s.payment_status).toUpperCase() === "PAID";
+                  const isAutoPending = String(s.renewal_kind).toUpperCase() === "AUTO" && !isPaid && !isCancelled;
+                  return (
                   <tr key={s.subscription_id} className="border-t border-zinc-800">
-                    <td className="p-3">{s.subscription_id}</td>
-                    <td className="p-3">{s.member_name} ({s.member_id})</td>
+                    <td className="p-3">
+                      <p>{s.subscription_id}</p>
+                      {s.renewal_kind ? <p className="text-[10px] uppercase text-zinc-400">{s.renewal_kind}{s.renewed_from ? ` · from ${s.renewed_from}` : ""}</p> : null}
+                    </td>
+                    <td className="p-3">{s.member_name} ({s.member_id})<br /><span className="text-xs text-zinc-400">{s.mobile}</span></td>
                     <td className="p-3">{s.plan_name}</td>
                     <td className="p-3">{s.start_date}</td>
                     <td className="p-3">{s.expiry_date}</td>
                     <td className="p-3">{s.days_left == null ? "—" : s.days_left}</td>
-                    <td className="p-3">{inr(s.fee_amount)} / {inr(s.amount_paid)} · {s.payment_status}</td>
-                    <td className="p-3">{s.status}</td>
+                    <td className="p-3">
+                      {inr(s.fee_amount)} / {inr(s.amount_paid)}
+                      <br /><span className={`text-xs font-semibold ${outstanding > 0 && !isCancelled ? "text-amber-300" : "text-zinc-400"}`}>Outstanding {inr(outstanding)}</span>
+                      <br /><span className="text-xs text-zinc-400">{s.payment_status}</span>
+                    </td>
+                    <td className="p-3">
+                      {s.status}
+                      {s.cancelled_reason ? <p className="text-[10px] text-zinc-400">{s.cancelled_reason}</p> : null}
+                    </td>
                     <td className="p-3">
                       <div className="flex flex-wrap gap-1">
-                        <button onClick={async () => { const d = await adminAction(token, "renewMemberSubscription", { subscriptionId: s.subscription_id, plan: {} }); setMessage(d.message || (d.ok ? "Renewed." : "Failed.")); loadAll(token); }} className="rounded-lg bg-brand-orange px-2 py-1 text-xs font-bold text-black">Renew</button>
+                        {!isCancelled && outstanding > 0 ? (
+                          <button onClick={() => setPaymentTarget(s)} className="rounded-lg border border-emerald-500/60 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-300">{isAutoPending ? "Confirm Payment" : "Record Payment"}</button>
+                        ) : null}
+                        {!isCancelled ? <button onClick={() => setRenewTarget(s)} className="rounded-lg bg-brand-orange px-2 py-1 text-xs font-bold text-black">Renew</button> : null}
                         <button onClick={() => sendWhatsAppSub(s)} className="rounded-lg border border-emerald-500/60 px-2 py-1 text-xs text-emerald-300">WhatsApp</button>
-                        {s.status === "CANCELLED" ? (
-                          <button onClick={async () => { const d = await adminAction(token, "updateSubscriptionStatus", { subscriptionId: s.subscription_id, status: "ACTIVE" }); setMessage(d.message || "Updated."); loadAll(token); }} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">Reactivate</button>
+                        {isCancelled ? (
+                          <button onClick={() => setConfirmTarget({ type: "reactivate", subscription: s })} className="rounded-lg border border-zinc-700 px-2 py-1 text-xs text-zinc-200">Reactivate</button>
                         ) : (
-                          <button onClick={async () => { const d = await adminAction(token, "updateSubscriptionStatus", { subscriptionId: s.subscription_id, status: "CANCELLED" }); setMessage(d.message || "Updated."); loadAll(token); }} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Cancel</button>
+                          <button onClick={() => setConfirmTarget({ type: "cancel", subscription: s })} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Cancel</button>
                         )}
+                        {!isPaid && !isCancelled ? (
+                          <button onClick={() => setConfirmTarget({ type: "delete", subscription: s })} className="rounded-lg border border-zinc-600 px-2 py-1 text-xs text-zinc-300">Delete</button>
+                        ) : !isCancelled ? (
+                          <button onClick={() => setConfirmTarget({ type: "void", subscription: s })} className="rounded-lg border border-red-500/60 px-2 py-1 text-xs text-red-300">Void</button>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
+          </div>
           </div>
         )}
       </div>
@@ -512,6 +631,32 @@ export default function AdminMembersPage() {
         />
       )}
       {qrMember && <MemberQRModal member={qrMember} onClose={() => setQrMember(null)} />}
+      {renewTarget && (
+        <RenewModal
+          token={token}
+          subscription={renewTarget}
+          packages={packages}
+          onClose={() => setRenewTarget(null)}
+          onDone={() => { setRenewTarget(null); loadAll(token); }}
+        />
+      )}
+      {paymentTarget && (
+        <RecordPaymentModal
+          token={token}
+          subscription={paymentTarget}
+          onClose={() => setPaymentTarget(null)}
+          onDone={() => { setPaymentTarget(null); loadAll(token); }}
+        />
+      )}
+      {confirmTarget && (
+        <ConfirmSubscriptionModal
+          token={token}
+          type={confirmTarget.type}
+          subscription={confirmTarget.subscription}
+          onClose={() => setConfirmTarget(null)}
+          onDone={() => { setConfirmTarget(null); loadAll(token); }}
+        />
+      )}
     </main>
   );
 }
@@ -746,7 +891,7 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
     const resolved = resolvePlanFromPackage(pkg, startDate);
     if (resolved) {
       setFeeAmount(String(resolved.feeAmount));
-      setAmountPaid(String(resolved.feeAmount));
+      setAmountPaid("0");
     }
   };
 
@@ -770,7 +915,7 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
         durationMonths: resolved.durationMonths,
         durationDays: resolved.durationDays,
         feeAmount: Number(feeAmount || resolved.feeAmount),
-        amountPaid: Number(amountPaid || feeAmount || resolved.feeAmount),
+        amountPaid: Number(amountPaid || 0),
         startDate,
         paymentMethod,
       } : null;
@@ -928,6 +1073,296 @@ function AdmissionModal({ token, packages, onClose, onCreated }: { token: string
   );
 }
 
+function todayYmdClient(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+function addDaysYmdClient(ymd: string, days: number): string {
+  const d = new Date(`${ymd}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function addMonthsClampedClient(ymd: string, months: number): string {
+  const [y, m, day] = ymd.split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m - 1 + months, Math.min(day, lastDay))).toISOString().slice(0, 10);
+}
+function computeExpiryClient(pkg: Pkg | null, startDate: string, fallbackMonths: number, fallbackDays: number): string {
+  const vd = Number(pkg?.validity_days || 0);
+  if (vd > 0) return addDaysYmdClient(startDate, vd - 1);
+  if (pkg) {
+    const dv = Number(pkg.duration_value || 0) || 1;
+    if (String(pkg.duration_unit) === "month") return addDaysYmdClient(addMonthsClampedClient(startDate, dv), -1);
+    return addDaysYmdClient(startDate, (dv || 30) - 1);
+  }
+  if (fallbackDays > 0) return addDaysYmdClient(startDate, fallbackDays - 1);
+  return addDaysYmdClient(addMonthsClampedClient(startDate, fallbackMonths || 1), -1);
+}
+
+function RenewModal({ token, subscription, packages, onClose, onDone }: { token: string; subscription: Subscription; packages: Pkg[]; onClose: () => void; onDone: () => void }) {
+  const today = todayYmdClient();
+  const expired = String(subscription.expiry_date || "") < today;
+  const defaultStart = expired ? today : addDaysYmdClient(String(subscription.expiry_date || today), 1);
+  const workoutPackages = packages.filter((p) => ["studio_group", "online_group", "studio_personal", "online_personal"].includes(String(p.package_type)) && String(p.active) !== "false");
+  const initialPkg = workoutPackages.find((p) => String(p.package_id) === String(subscription.package_id || "")) || workoutPackages.find((p) => String(p.package_name) === String(subscription.plan_name || "")) || null;
+  const [packageId, setPackageId] = useState(initialPkg ? String(initialPkg.package_id) : "");
+  const [startDate, setStartDate] = useState(defaultStart);
+  const [feeAmount, setFeeAmount] = useState(String(subscription.fee_amount ?? (initialPkg ? initialPkg.final_price : "")));
+  const [amountPaid, setAmountPaid] = useState("0");
+  const [paymentMethod, setPaymentMethod] = useState("Cash");
+  const [reference, setReference] = useState("");
+  const [notes, setNotes] = useState("Renewal");
+  const [autoRenew, setAutoRenew] = useState(String(subscription.auto_renew).toLowerCase() !== "false");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  const selectedPkg = workoutPackages.find((p) => String(p.package_id) === packageId) || null;
+  const durationMonths = selectedPkg ? (String(selectedPkg.duration_unit) === "month" ? Number(selectedPkg.duration_value) || 1 : 0) : Number(subscription.duration_months || 0) || (Number(subscription.duration_days || 0) ? 0 : 1);
+  const durationDays = selectedPkg ? (String(selectedPkg.duration_unit) === "month" ? 0 : Number(selectedPkg.duration_value) || 30) : Number(subscription.duration_days || 0);
+  const validityDays = selectedPkg ? Number(selectedPkg.validity_days || 0) : 0;
+  const previewExpiry = startDate ? computeExpiryClient(selectedPkg, startDate, durationMonths, durationDays) : "";
+  const feeNum = Number(feeAmount || 0);
+  const paidNum = Number(amountPaid || 0);
+  const balance = Math.max(0, feeNum - paidNum);
+
+  const selectPackage = (id: string) => {
+    setPackageId(id);
+    const pkg = workoutPackages.find((p) => String(p.package_id) === id);
+    if (pkg) setFeeAmount(String(pkg.final_price ?? ""));
+  };
+
+  const save = async () => {
+    setError("");
+    if (!feeAmount || feeNum <= 0) return setError("Fee amount must be greater than 0.");
+    if (Number.isNaN(paidNum) || paidNum < 0) return setError("Amount received cannot be negative.");
+    if (paidNum > feeNum) return setError("Amount received cannot exceed the fee amount.");
+    if (!startDate) return setError("Start date is required.");
+    setSaving(true);
+    try {
+      const planName = selectedPkg ? String(selectedPkg.package_name || subscription.plan_name) : String(subscription.plan_name || "");
+      const d = await adminAction<{ subscriptionId?: string; expiryDate?: string; paymentStatus?: string }>(token, "renewMemberSubscription", {
+        subscriptionId: subscription.subscription_id,
+        packageId: packageId || undefined,
+        planName,
+        durationMonths,
+        durationDays,
+        validityDays: validityDays || undefined,
+        feeAmount: feeNum,
+        amountPaid: paidNum,
+        paymentMethod,
+        paymentReference: reference,
+        notes,
+        autoRenew,
+        startDate,
+      });
+      if (d.ok === false) { setError(d.message || "Renewal failed."); return; }
+      onDone();
+    } catch { setError("Network error."); }
+    finally { setSaving(false); }
+  };
+
+  const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
+  const fieldCls = "w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 px-4 py-6 backdrop-blur-sm">
+      <div className="my-auto w-full max-w-xl rounded-3xl border border-zinc-700 bg-zinc-950 p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="text-xl font-bold text-white">Renew Subscription</h3>
+            <p className="text-xs text-zinc-400">{subscription.member_name} ({subscription.member_id}) · current expiry {subscription.expiry_date}</p>
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"><X size={20} /></button>
+        </div>
+
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Plan / Package</label>
+            <select value={packageId} onChange={(e) => selectPackage(e.target.value)} className={fieldCls}>
+              <option value="">Keep current plan ({subscription.plan_name})</option>
+              {workoutPackages.map((p) => (
+                <option key={String(p.package_id)} value={String(p.package_id)}>{String(p.package_name)} — {inr(p.final_price)}{Number(p.validity_days) > 0 ? ` (${p.validity_days} days)` : ""}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Next Start Date</label>
+            <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={fieldCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Next Expiry (auto)</label>
+            <input value={previewExpiry} readOnly className={`${fieldCls} bg-zinc-900 text-brand-orange`} />
+          </div>
+          <div>
+            <label className={labelCls}>Fee Amount (Rs)</label>
+            <input value={feeAmount} onChange={(e) => setFeeAmount(e.target.value)} inputMode="numeric" className={fieldCls} />
+          </div>
+          <div>
+            <label className={labelCls}>Amount Received Now (Rs)</label>
+            <div className="flex gap-2">
+              <input value={amountPaid} onChange={(e) => setAmountPaid(e.target.value)} inputMode="numeric" placeholder="0 = payment due" className={fieldCls} />
+              <button type="button" onClick={() => setAmountPaid(String(feeNum))} className="whitespace-nowrap rounded-xl border border-zinc-700 px-3 text-xs font-semibold text-zinc-200">Full</button>
+            </div>
+          </div>
+          <div>
+            <label className={labelCls}>Payment Method</label>
+            <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className={fieldCls}>
+              <option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Payment Reference (optional)</label>
+            <input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / receipt no." className={fieldCls} />
+          </div>
+          <div className="sm:col-span-2">
+            <label className={labelCls}>Notes</label>
+            <input value={notes} onChange={(e) => setNotes(e.target.value)} className={fieldCls} />
+          </div>
+          <label className="sm:col-span-2 inline-flex items-center gap-2 text-sm text-zinc-200">
+            <input type="checkbox" checked={autoRenew} onChange={(e) => setAutoRenew(e.target.checked)} /> Auto-renew next term (create Fees Due 3 days before expiry)
+          </label>
+        </div>
+
+        <div className="mt-4 grid gap-2 rounded-2xl border border-zinc-800 bg-zinc-900/40 p-4 text-sm sm:grid-cols-3">
+          <p><span className="block text-xs text-zinc-400">Fee</span>{inr(feeNum)}</p>
+          <p><span className="block text-xs text-zinc-400">Received Now</span>{inr(paidNum)}</p>
+          <p><span className="block text-xs text-zinc-400">Balance Due</span><span className={balance > 0 ? "font-bold text-amber-300" : "font-bold text-emerald-300"}>{inr(balance)}</span></p>
+        </div>
+        <p className="mt-2 text-xs text-zinc-400">Fees are confirmed manually. If Amount Received is less than the fee, the renewal stays <b>Payment Due / Outstanding</b> until payment is recorded.</p>
+        {error ? <p className="mt-3 text-sm text-red-400">{error}</p> : null}
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Cancel</button>
+          <button onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60">
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Renewing..." : "Confirm Renewal"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function RecordPaymentModal({ token, subscription, onClose, onDone }: { token: string; subscription: Subscription; onClose: () => void; onDone: () => void }) {
+  const fee = Number(subscription.fee_amount || 0);
+  const alreadyPaid = Number(subscription.amount_paid || 0);
+  const outstanding = Math.max(0, fee - alreadyPaid);
+  const [amount, setAmount] = useState(String(outstanding));
+  const [method, setMethod] = useState("Cash");
+  const [reference, setReference] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const amountNum = Number(amount || 0);
+  const remaining = Math.max(0, outstanding - amountNum);
+
+  const save = async () => {
+    setError("");
+    if (!amountNum || amountNum <= 0) return setError("Enter a payment amount greater than 0.");
+    if (amountNum > outstanding) return setError(`Amount cannot exceed outstanding balance of ${inr(outstanding)}.`);
+    setSaving(true);
+    try {
+      const d = await adminAction(token, "recordSubscriptionPayment", {
+        subscriptionId: subscription.subscription_id,
+        amountPaid: amountNum,
+        paymentMethod: method,
+        paymentReference: reference,
+        recordedBy: "admin",
+      });
+      if (d.ok === false) { setError(d.message || "Failed to record payment."); return; }
+      onDone();
+    } catch { setError("Network error."); }
+    finally { setSaving(false); }
+  };
+
+  const labelCls = "mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-400";
+  const fieldCls = "w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange";
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-950 p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <h3 className="text-xl font-bold text-white">{String(subscription.renewal_kind).toUpperCase() === "AUTO" && String(subscription.payment_status).toUpperCase() !== "PAID" ? "Confirm Renewal Payment" : "Record Subscription Payment"}</h3>
+            <p className="text-xs text-zinc-400">{subscription.member_name} · {subscription.plan_name} ({subscription.start_date} to {subscription.expiry_date})</p>
+          </div>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"><X size={20} /></button>
+        </div>
+        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-zinc-800 bg-zinc-900/40 p-3 text-sm">
+          <p><span className="block text-xs text-zinc-400">Fee</span>{inr(fee)}</p>
+          <p><span className="block text-xs text-zinc-400">Paid</span>{inr(alreadyPaid)}</p>
+          <p><span className="block text-xs text-zinc-400">Outstanding</span><span className="font-bold text-amber-300">{inr(outstanding)}</span></p>
+        </div>
+        <div className="mt-3 space-y-3">
+          <div><label className={labelCls}>Amount Received (Rs)</label><input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="numeric" className={fieldCls} /></div>
+          <div><label className={labelCls}>Payment Method</label>
+            <select value={method} onChange={(e) => setMethod(e.target.value)} className={fieldCls}>
+              <option>Cash</option><option>UPI</option><option>Card</option><option>Bank Transfer</option>
+            </select>
+          </div>
+          <div><label className={labelCls}>Payment Reference (optional)</label><input value={reference} onChange={(e) => setReference(e.target.value)} placeholder="UTR / receipt no." className={fieldCls} /></div>
+          <p className="text-xs text-zinc-400">{amountNum > 0 && remaining > 0 ? `After this payment, ${inr(remaining)} will remain outstanding.` : amountNum >= outstanding && outstanding > 0 ? "This will mark the subscription as PAID." : ""}</p>
+          {error ? <p className="text-sm text-red-400">{error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Cancel</button>
+            <button onClick={save} disabled={saving} className="inline-flex items-center gap-2 rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60">
+              {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Saving..." : "Confirm Payment"}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ConfirmSubscriptionModal({ token, type, subscription, onClose, onDone }: { token: string; type: "cancel" | "reactivate" | "void" | "delete"; subscription: Subscription; onClose: () => void; onDone: () => void }) {
+  const [reason, setReason] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const needReason = type !== "reactivate";
+  const config = {
+    cancel: { title: "Cancel Subscription", message: "This will mark the subscription as CANCELLED and stop auto-renewals for it. A reason is required.", btn: "Confirm Cancel" },
+    reactivate: { title: "Reactivate Subscription", message: "This will reactivate the subscription based on its payment and expiry dates.", btn: "Confirm Reactivate" },
+    void: { title: "Void Subscription", message: "This will void the subscription and exclude its amount from Collected and Outstanding. The record is kept for audit along with a reason.", btn: "Confirm Void" },
+    delete: { title: "Delete Subscription", message: "This will permanently delete this unpaid/pending subscription occurrence, its invoice and stop the previous auto-renew setting. A reason is required.", btn: "Confirm Delete" },
+  }[type];
+
+  const submit = async () => {
+    setError("");
+    if (needReason && !reason.trim()) return setError("Please enter a reason.");
+    setSaving(true);
+    try {
+      let d: { ok?: boolean; message?: string };
+      if (type === "cancel") d = await adminAction(token, "updateSubscriptionStatus", { subscriptionId: subscription.subscription_id, status: "CANCELLED", reason: reason.trim() });
+      else if (type === "reactivate") d = await adminAction(token, "updateSubscriptionStatus", { subscriptionId: subscription.subscription_id, status: "ACTIVE" });
+      else if (type === "void") d = await adminAction(token, "voidSubscription", { subscriptionId: subscription.subscription_id, reason: reason.trim() });
+      else d = await adminAction(token, "deleteSubscription", { subscriptionId: subscription.subscription_id, reason: reason.trim() });
+      if (d.ok === false) { setError(d.message || "Action failed."); return; }
+      onDone();
+    } catch { setError("Network error."); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm">
+      <div className="w-full max-w-md rounded-3xl border border-zinc-700 bg-zinc-950 p-6">
+        <div className="flex items-start justify-between">
+          <h3 className="text-xl font-bold text-white">{config.title}</h3>
+          <button onClick={onClose} className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800"><X size={20} /></button>
+        </div>
+        <p className="mt-1 text-xs text-zinc-400">{subscription.subscription_id} · {subscription.member_name} · {subscription.plan_name} · Fee {inr(subscription.fee_amount)} · Paid {inr(subscription.amount_paid)} · Status {subscription.status}</p>
+        <p className="mt-3 text-sm text-zinc-300">{config.message}</p>
+        {needReason ? (
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} placeholder="Reason (required)..." className="mt-3 w-full rounded-xl border border-zinc-700 bg-black px-3 py-2.5 text-sm text-white outline-none focus:border-brand-orange" />
+        ) : null}
+        {error ? <p className="mt-2 text-sm text-red-400">{error}</p> : null}
+        <div className="mt-4 flex justify-end gap-2">
+          <button onClick={onClose} className="rounded-xl border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-300">Close</button>
+          <button onClick={submit} disabled={saving} className={`inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-black disabled:opacity-60 ${type === "reactivate" ? "bg-brand-orange" : "bg-red-500"}`}>
+            {saving ? <Loader2 size={16} className="animate-spin" /> : null} {saving ? "Working..." : config.btn}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function SubscriptionModal({ token, members, packages, onClose, onCreated }: { token: string; members: MemberRow[]; packages: Pkg[]; onClose: () => void; onCreated: () => void }) {
   const today = new Date().toISOString().slice(0, 10);
   const [memberId, setMemberId] = useState("");
@@ -953,7 +1388,7 @@ function SubscriptionModal({ token, members, packages, onClose, onCreated }: { t
       setDurationMonths(resolved.durationMonths ? String(resolved.durationMonths) : "");
       setDurationDays(resolved.durationDays ? String(resolved.durationDays) : "");
       setFeeAmount(String(resolved.feeAmount));
-      setAmountPaid(String(resolved.feeAmount));
+      setAmountPaid("0");
     }
   };
 
@@ -972,7 +1407,7 @@ function SubscriptionModal({ token, members, packages, onClose, onCreated }: { t
         durationDays: Number(durationDays || 0),
         startDate,
         feeAmount: Number(feeAmount || 0),
-        amountPaid: Number(amountPaid || feeAmount || 0),
+        amountPaid: Number(amountPaid || 0),
         paymentMethod,
       });
       if (d.ok === false) {

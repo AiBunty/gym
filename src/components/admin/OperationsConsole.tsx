@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, RefreshCw } from "lucide-react";
 import AdminConsole from "@/components/admin/AdminConsole";
+import { TableToolbar, useTablePagination } from "@/components/admin/TableControls";
 
 export type OperationsTab = "dashboard" | "trial" | "payment" | "pt" | "reports" | "lapReports" | "shakeApprovals" | "packages" | "rules" | "audit";
 
@@ -27,6 +28,17 @@ export default function OperationsConsole({ tab }: { tab: OperationsTab }) {
   const [packages, setPackages] = useState<Record<string, unknown>[]>([]);
   const [auditLogs, setAuditLogs] = useState<Record<string, unknown>[]>([]);
   const [rejectReason, setRejectReason] = useState<Record<string, string>>({});
+
+  const packagesPager = useTablePagination(
+    packages,
+    (p) => [p.package_id, p.package_name, p.package_type].join(" "),
+    50
+  );
+  const auditPager = useTablePagination(
+    auditLogs,
+    (l) => [l.created_at, l.actor_id, l.action, l.entity_type, l.entity_id, l.reason].join(" "),
+    50
+  );
 
   useEffect(() => {
     const stored = localStorage.getItem("admin_token");
@@ -186,31 +198,58 @@ export default function OperationsConsole({ tab }: { tab: OperationsTab }) {
         )}
 
         {tab === "packages" && (
+          <div className="space-y-2">
+            <TableToolbar
+              query={packagesPager.query}
+              onQueryChange={packagesPager.setQuery}
+              pageSize={packagesPager.pageSize}
+              onPageSizeChange={packagesPager.setPageSize}
+              page={packagesPager.page}
+              totalPages={packagesPager.totalPages}
+              total={packagesPager.total}
+              onPrev={() => packagesPager.setPage(Math.max(1, packagesPager.page - 1))}
+              onNext={() => packagesPager.setPage(Math.min(packagesPager.totalPages, packagesPager.page + 1))}
+              placeholder="Search packages (ID, name, type)..."
+            />
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
-            <p className="p-3 text-xs text-zinc-400">Edit prices directly in the Packages sheet. Changes apply to new purchases only; existing purchases keep their pricing snapshot.</p>
+            <p className="p-3 text-xs text-zinc-400">Edit prices &amp; validity directly in the Packages sheet. Changes apply to new purchases only; existing purchases keep their pricing snapshot.</p>
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
-                <tr><th className="p-3">ID</th><th className="p-3">Name</th><th className="p-3">Type</th><th className="p-3">Regular</th><th className="p-3">Final Price</th><th className="p-3">Active</th><th className="p-3">Action</th></tr>
+                <tr><th className="p-3">ID</th><th className="p-3">Name</th><th className="p-3">Type</th><th className="p-3">Regular</th><th className="p-3">Final Price</th><th className="p-3">Validity Days</th><th className="p-3">Active</th><th className="p-3">Action</th></tr>
               </thead>
               <tbody>
-                {packages.map((p) => (
+                {packagesPager.paged.map((p) => (
                   <PackageRow key={String(p.package_id)} pkg={p} onSave={updatePackagePrice} />
                 ))}
               </tbody>
             </table>
+          </div>
           </div>
         )}
 
         {tab === "rules" && <RulesPublisher token={token} onMessage={setMessage} />}
 
         {tab === "audit" && (
+          <div className="space-y-2">
+            <TableToolbar
+              query={auditPager.query}
+              onQueryChange={auditPager.setQuery}
+              pageSize={auditPager.pageSize}
+              onPageSizeChange={auditPager.setPageSize}
+              page={auditPager.page}
+              totalPages={auditPager.totalPages}
+              total={auditPager.total}
+              onPrev={() => auditPager.setPage(Math.max(1, auditPager.page - 1))}
+              onNext={() => auditPager.setPage(Math.min(auditPager.totalPages, auditPager.page + 1))}
+              placeholder="Search audit logs (actor, action, entity, reason)..."
+            />
           <div className="overflow-x-auto rounded-xl border border-zinc-800">
             <table className="w-full text-sm">
               <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-400">
                 <tr><th className="p-3">Time</th><th className="p-3">Actor</th><th className="p-3">Action</th><th className="p-3">Entity</th><th className="p-3">Reason</th></tr>
               </thead>
               <tbody>
-                {auditLogs.map((l, i) => (
+                {auditPager.paged.map((l, i) => (
                   <tr key={i} className="border-t border-zinc-800">
                     <td className="p-3">{String(l.created_at)}</td>
                     <td className="p-3">{String(l.actor_id)}</td>
@@ -222,6 +261,7 @@ export default function OperationsConsole({ tab }: { tab: OperationsTab }) {
               </tbody>
             </table>
           </div>
+          </div>
         )}
       </div>
     </main>
@@ -232,6 +272,7 @@ function PackageRow({ pkg, onSave }: { pkg: Record<string, unknown>; onSave: (p:
   const [name, setName] = useState(String(pkg.package_name ?? ""));
   const [regular, setRegular] = useState(String(pkg.regular_price ?? ""));
   const [price, setPrice] = useState(String(pkg.final_price ?? ""));
+  const [validityDays, setValidityDays] = useState(String(pkg.validity_days ?? "0"));
   const [active, setActive] = useState(String(pkg.active) === "false" ? false : true);
   return (
     <tr className="border-t border-zinc-800">
@@ -247,6 +288,9 @@ function PackageRow({ pkg, onSave }: { pkg: Record<string, unknown>; onSave: (p:
         <input value={price} onChange={(e) => setPrice(e.target.value)} inputMode="numeric" className="w-24 rounded-lg border border-zinc-700 bg-black px-2 py-1 text-sm" />
       </td>
       <td className="p-3">
+        <input value={validityDays} onChange={(e) => setValidityDays(e.target.value)} inputMode="numeric" title="0 = use duration months/days; >0 = fixed validity days" className="w-20 rounded-lg border border-zinc-700 bg-black px-2 py-1 text-sm" />
+      </td>
+      <td className="p-3">
         <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} aria-label="Active" />
       </td>
       <td className="p-3">
@@ -256,6 +300,7 @@ function PackageRow({ pkg, onSave }: { pkg: Record<string, unknown>; onSave: (p:
               package_name: name,
               regular_price: Number(regular),
               final_price: Number(price),
+              validity_days: Number(validityDays || 0),
               active: active ? "true" : "false",
             })
           }

@@ -1,5 +1,6 @@
 import { callAppsScript } from "@/lib/appsScript";
-import { sendSubmissionEmails } from "@/lib/email";
+import { sendCustomEmail, sendSubmissionEmails } from "@/lib/email";
+import { buildRenewalEmail } from "@/lib/subscriptionMessages";
 import { buildSimplePdfBuffer } from "@/lib/simplePdf";
 import { buildAdmissionFormPdf } from "@/lib/admissionPdf";
 import { buildWhatsAppConfirmationMessage, sendWhatsAppAdmissionPdf } from "@/lib/notify";
@@ -19,6 +20,7 @@ import {
 } from "@/lib/admissionTerms";
 
 const MAX_FILE_BYTES = 3 * 1024 * 1024;
+const str = (v: unknown) => (v === null || v === undefined ? "" : String(v));
 
 type Payload = Record<string, unknown>;
 type Attachment = { filename: string; content: Buffer; contentType: string };
@@ -220,6 +222,31 @@ export async function processAdmissionSubmission(
     console.error("Admission email error:", mailError);
   }
 
+  let feesDueSent = false;
+  const subPayment = str(sub.paymentStatus || sub.payment_status).toUpperCase();
+  const subOutstanding = Number(sub.outstanding ?? Math.max(0, Number(sub.feeAmount ?? plan.feeAmount ?? 0) - Number(sub.amountPaid ?? plan.amountPaid ?? 0)));
+  const memberEmail = str(payload.email);
+  if (subPayment !== "PAID" && subOutstanding > 0 && memberEmail) {
+    try {
+      const due = buildRenewalEmail({
+        type: "fees_due",
+        to: memberEmail,
+        memberName: str(payload.fullName),
+        planName: str(sub.planName || plan.planName || "Membership"),
+        startDate: str(sub.startDate || plan.startDate || ""),
+        expiryDate: str(sub.expiryDate || ""),
+        feeAmount: Number(sub.feeAmount ?? plan.feeAmount ?? 0),
+        amountPaid: Number(sub.amountPaid ?? plan.amountPaid ?? 0),
+        outstanding: subOutstanding,
+        dueDate: str(payload.joiningDate || ""),
+      });
+      const res = await sendCustomEmail({ to: memberEmail, subject: due.subject, html: due.html, text: due.text });
+      feesDueSent = res.ok;
+    } catch {
+      feesDueSent = false;
+    }
+  }
+
   let whatsappSent = false;
   try {
     const waCaption = buildWhatsAppConfirmationMessage({
@@ -250,6 +277,7 @@ export async function processAdmissionSubmission(
       memberId,
       subscription: data.subscription || null,
       emailSent,
+      feesDueSent,
       whatsappSent,
     },
   };

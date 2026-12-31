@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { defaultBatchTimings, defaultEmailSettings, defaultEmailTemplates, defaultFeaturedEvent, defaultLapPlans, defaultPersonalTraining, defaultPlans, defaultTrialPromo, defaultWhatsappNumber, type CmsData, type LapPlan, type Plan } from "@/lib/cms";
 import { Plus, Trash2, Save, RefreshCw, Mail, BarChart3, Download, LogOut, ToggleLeft, ToggleRight, Eye, EyeOff, Loader2, CheckCircle2, X, UserPlus } from "lucide-react";
+import { TableToolbar } from "@/components/admin/TableControls";
 
 const defaultData: CmsData = {
   pricingPlans: defaultPlans,
@@ -462,6 +463,9 @@ export default function AdminConsole({
   const initialTab: ConsoleTab = controlledTab || (panel === "email" ? "email" : panel === "reports" ? "trial" : "cms");
   const [internalTab, setInternalTab] = useState<ConsoleTab>(initialTab);
   const activeTab: ConsoleTab = controlledTab || internalTab;
+  const [opsQuery, setOpsQuery] = useState("");
+  const [opsPage, setOpsPage] = useState(1);
+  const [opsPageSize, setOpsPageSize] = useState(50);
   const [registrations, setRegistrations] = useState<any[]>([]);
   const [registrationsLoading, setRegistrationsLoading] = useState(false);
   const [dateRangeStart, setDateRangeStart] = useState("");
@@ -1032,6 +1036,20 @@ export default function AdminConsole({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, token]);
 
+  useEffect(() => {
+    setOpsPage(1);
+  }, [activeTab, opsQuery, opsPageSize]);
+
+  function paginateReports<T>(list: T[]) {
+    const q = opsQuery.trim().toLowerCase();
+    const filtered = q ? list.filter((item) => JSON.stringify(item).toLowerCase().includes(q)) : list;
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / opsPageSize));
+    const page = Math.min(opsPage, totalPages);
+    const paged = filtered.slice((page - 1) * opsPageSize, page * opsPageSize);
+    return { paged, filtered, total, page, totalPages };
+  }
+
   const deletePtUser = async (rowIndex: number) => {
     if (!confirm("Are you sure you want to delete this PT lead?")) return;
     if (isRowDeleting("Personal Training", rowIndex)) return;
@@ -1408,6 +1426,19 @@ export default function AdminConsole({
             { id: "email", label: "Email" },
           ]
         : [];
+
+  const reportsTabActive = (panel === "reports" || panel === "all") && ["trial", "payment", "pt", "reports"].includes(activeTab);
+  const reportsSource =
+    activeTab === "trial"
+      ? filterTrialUsers()
+      : activeTab === "payment"
+        ? filterPaymentUsers()
+        : activeTab === "pt"
+          ? ptUsers
+          : activeTab === "reports"
+            ? filterRegistrations()
+            : [];
+  const reportsPager = paginateReports(reportsSource);
 
   return (
     <>
@@ -2279,6 +2310,21 @@ export default function AdminConsole({
         )}
 
         {/* Trial Users Tab */}
+        {reportsTabActive ? (
+          <TableToolbar
+            query={opsQuery}
+            onQueryChange={setOpsQuery}
+            pageSize={opsPageSize}
+            onPageSizeChange={setOpsPageSize}
+            page={reportsPager.page}
+            totalPages={reportsPager.totalPages}
+            total={reportsPager.total}
+            onPrev={() => setOpsPage(Math.max(1, reportsPager.page - 1))}
+            onNext={() => setOpsPage(Math.min(reportsPager.totalPages, reportsPager.page + 1))}
+            placeholder="Search report rows..."
+          />
+        ) : null}
+
         {(panel === "reports" || panel === "all") && activeTab === "trial" && (
           <div className="space-y-6">
             <section className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-6">
@@ -2369,7 +2415,7 @@ export default function AdminConsole({
                         </td>
                       </tr>
                     ) : (
-                      filterTrialUsers().map((user, idx) => {
+                      reportsPager.paged.map((user, idx) => {
                         const trialRowIndex = Number(user?.rowIndex ?? -1);
                         const isDeleting = isRowDeleting("Trial Users", trialRowIndex);
 
@@ -2498,7 +2544,7 @@ export default function AdminConsole({
                         </td>
                       </tr>
                     ) : (
-                      filterPaymentUsers().map((user, idx) => {
+                      reportsPager.paged.map((user, idx) => {
                         const paymentRowIndex = Number(user?.rowIndex ?? -1);
                         const isDeleting = isRowDeleting("Submissions", paymentRowIndex);
 
@@ -2624,7 +2670,7 @@ export default function AdminConsole({
                         <td colSpan={7} className="px-4 py-4 text-center text-zinc-400">No PT leads yet. Click reload to fetch data.</td>
                       </tr>
                     ) : (
-                      ptUsers.map((user, idx) => {
+                      reportsPager.paged.map((user, idx) => {
                         const ptRowIndex = Number(user?.rowIndex ?? -1);
                         const isDeleting = isRowDeleting("Personal Training", ptRowIndex);
 
@@ -2761,7 +2807,7 @@ export default function AdminConsole({
                         </td>
                       </tr>
                     ) : (
-                      filteredRegistrations.map((reg, idx) => (
+                      reportsPager.paged.map((reg, idx) => (
                         <tr key={idx} className="hover:bg-black/30 transition">
                           <td className="px-4 py-3 text-zinc-300">{new Date(reg.submittedAt).toLocaleDateString()}</td>
                           <td className="px-4 py-3 text-zinc-300">{reg.name}</td>

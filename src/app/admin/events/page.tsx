@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Plus, RefreshCw, Download, CalendarDays, QrCode, Copy, ExternalLink, X } from "lucide-react";
+import { TableToolbar, useTablePagination } from "@/components/admin/TableControls";
 
 type EventRow = {
   event_id: string;
@@ -115,6 +116,12 @@ export default function AdminEventsPage() {
 
   useEffect(() => { if (token && !checking) loadEvents(token); }, [token, checking, loadEvents]);
   useEffect(() => { if (token && !checking) loadRegs(token, selectedEventId, statusFilter); }, [token, checking, selectedEventId, statusFilter, loadRegs]);
+
+  const regsPager = useTablePagination(
+    regs,
+    (r) => [r.registration_id, r.full_name, r.mobile, r.email, r.payment_reference, r.payment_status].join(" "),
+    50
+  );
 
   const openCreate = () => {
     setEditingId("");
@@ -285,15 +292,27 @@ export default function AdminEventsPage() {
               </div>
             </div>
 
+            <TableToolbar
+              query={regsPager.query}
+              onQueryChange={regsPager.setQuery}
+              pageSize={regsPager.pageSize}
+              onPageSizeChange={regsPager.setPageSize}
+              page={regsPager.page}
+              totalPages={regsPager.totalPages}
+              total={regsPager.total}
+              onPrev={() => regsPager.setPage(Math.max(1, regsPager.page - 1))}
+              onNext={() => regsPager.setPage(Math.min(regsPager.totalPages, regsPager.page + 1))}
+              placeholder="Search registrations (name, mobile, UTR, reg ID)..."
+            />
             <div className="overflow-x-auto rounded-xl border border-zinc-800">
               <table className="w-full text-sm">
                 <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-300">
                   <tr><th className="p-3">Reg ID</th><th className="p-3">Name</th><th className="p-3">Mobile</th><th className="p-3">Qty</th><th className="p-3">Amount</th><th className="p-3">UTR / Ref</th><th className="p-3">Status</th><th className="p-3">Actions</th></tr>
                 </thead>
                 <tbody>
-                  {regs.length === 0 ? (
+                  {regsPager.paged.length === 0 ? (
                     <tr><td colSpan={8} className="p-5 text-center text-zinc-400">No registrations for this filter.</td></tr>
-                  ) : regs.map((r) => (
+                  ) : regsPager.paged.map((r) => (
                     <tr key={r.registration_id} className="border-t border-zinc-800">
                       <td className="p-3 font-mono text-xs">{r.registration_id}</td>
                       <td className="p-3"><p className="font-semibold text-white">{r.full_name}</p><p className="text-xs text-zinc-400">{r.email}</p></td>

@@ -196,3 +196,95 @@ Replace the current filter/individual-save attendance UI with a **batch-first da
 - Absent auto-email fires only on transition into ABSENT (newly absent) for a date; manual WhatsApp via wa.me remains available per absent member.
 - wa.me is the primary instant-send path for absent members until Evolution API is connected; API-based notifications continue to work automatically when configured.
 - Admin PDF is generated on demand from current DB data + stored photo + published rules (not stored as a file).
+
+---
+
+# Follow-up Round 3 — Professional Renewal, Billing/Accounting, Auto-Renewal + Daily Reminders, Confirmation Modals, Pagination/Search, Package Validity Days, Branded QR Posters
+
+## Context / Bugs Found in Current Code
+- `createSubscriptionCore` (`src/lib/turso.ts` ~L361) defaults missing `amountPaid` to `feeAmount` → any renewal without explicit amount is marked fully PAID.
+- `renewMemberSubscription` (~L508) defaults `amountPaid` to old fee; Members page **Renew** button calls it directly with `plan: {}` and no confirmation → repeated clicks create paid renewals (the accidental +₹33,000 in Collected) and no delete option exists.
+- `getMembershipSummary` sums `member_subscriptions.amount_paid` into Collected; auto-created/accidentally-paid renewals immediately inflate Collected. Outstanding uses fee-paid. `recordPayment` updates `payments`/`invoices` but does not update `member_subscriptions.amount_paid/payment_status` (duplicate accounting paths).
+- Packages store `duration_value` + `duration_unit` but no explicit `validity_days`; admin package editor only edits name/regular/final/active.
+- No pagination/search on admin tables/reports; Members Renew/Cancel use bare buttons with no confirmation modal.
+- No auto-renewal engine, no Fees Due / daily reminder emails, no closing of pending renewals on On Break/Discontinued.
+- **User decision:** auto-create next renewal **3 days before expiry**, then send a **Fees Due reminder email every next day until paid/renewed** with random motivational message; also build **branded printable QR posters** for Admission Form and Enquiry Form.
+
+## 14. Accounting / Subscription Model Fixes (single source of truth)
+- Fix `createSubscriptionCore`: never default `amountPaid` to `feeAmount`; use `amountPaid = payload.amountPaid !== undefined && payload.amountPaid !== "" ? num(payload.amountPaid) : 0`. Return `outstanding = max(0, fee - amountPaid)` derived in list/API responses.
+- Define clear financial rules:
+  - Subscription row stores billing: `fee_amount`, `amount_paid`, `payment_status` (`PENDING | PARTIAL | PAID | CANCELLED`), `status` (service: `PENDING_PAYMENT | SCHEDULED | ACTIVE | EXPIRING_SOON | EXPIRED | CANCELLED`).
+  - **Collected** in summaries/reports = sum of `amount_paid` on non-CANCELLED/void subscriptions only; **Outstanding** = sum `max(0, fee_amount - amount_paid)` on non-CANCELLED/void subscriptions; Payments/invoices are receipt records, never double-counted.
+  - `PENDING_PAYMENT` subscriptions are not counted as Active, do not activate membership, and appear in Outstanding.
+- New Turso actions (add to router + `ALLOWED_ACTIONS`):
+  - `getMemberSubscription(subscriptionId)` / `listMemberSubscriptions` extended with `package_id`, `auto_renew`, `renewed_from`, `renewal_kind`, `due_date`, `renewal_notified_at`, `renewal_reminder_last_sent_date`, `outstanding`.
+  - `updateMemberSubscriptionStatusWithReason({subscriptionId, status, reason, actor})` (CANCEL requires reason; audit).
+  - `voidSubscription({subscriptionId, reason, actor})` — marks `status=CANCELLED`, `payment_status=CANCELLED` (excluded from collected/outstanding; history preserved; audit with previous values). Allowed for paid/wrong entries.
+  - `deleteSubscription({subscriptionId, reason, actor})` — hard delete only for unpaid/pending/cancelled/auto-renewal records; if paid, require `voidSubscription` instead (UI shows Void for paid, Delete for unpaid). Always require reason + audit.
+  - `recordSubscriptionPayment({subscriptionId, amountPaid, paymentMethod, paymentReference, paymentDate, recordedBy})` — updates `amount_paid` (accumulating partials), recomputes `payment_status` PAID/PARTIAL/PENDING, sets status ACTIVE/SCHEDULED if PAID (based on dates), inserts Payments row + linked Invoice/Invoice_Item (or updates invoice outstanding) as receipt; audit. Idempotency key supported.
+  - `renovateSubscription`/fixed `renewMemberSubscription({subscriptionId, packageId?, planName?, durationMonths?, durationDays?, validityDays?, startDate?, feeAmount?, amountPaid (required default 0), paymentMethod?, notes?, autoRenew?})` — creates NEW subscription linked via `renewed_from`; computes `startDate` (default day after old expiry if still active else today) and `expiryDate` automatically from package validity; sets payment_status/status from amount received; creates invoice/payment if amountPaid > 0; **never marks paid implicitly**.
+- Repair existing wrong data (implementer task): audit `member_subscriptions` for accidental Renew records (e.g., `notes='Renewal'` created via old Renew with `amount_paid=fee_amount` ~₹33,000); use new Void action with reason (or correct record) so Collected returns to correct value; verify `getMembershipSummary` after fix. Do not silently delete history; use Void + audit.
+
+## 15. Professional Confirmation Modals (Members → Subscriptions)
+- Replace bare Renew / Cancel / Reactivate buttons in `src/app/admin/members/page.tsx` with confirmation flows:
+  - **Renew modal** (required before creating renewal): member/plan summary, current expiry, **next start date** and **next expiry date auto-calculated live** from selected package validity, package selector (active packages) defaulting to previous plan/package, editable Fee Amount, **Amount Received Now** (required, default `0`), Payment Method, Notes, checkbox "Auto-renew next term" (default on), clear display of Payment Status / Balance Due; Confirm/Cancel buttons. Calls fixed renew action; refreshes data + message.
+  - **Cancel modal**: confirm + mandatory reason; sets CANCELLED; audit.
+  - **Reactivate modal**: confirm; sets ACTIVE/SCHEDULED per payment/date.
+  - **Void / Delete modal**: shows consequences; mandatory reason; Void for paid, Delete for unpaid/pending; audit.
+  - **Record Payment modal** per subscription: amount received (default outstanding), method, reference, date → `recordSubscriptionPayment`; shows collected/outstanding refresh.
+  - **Run Auto Renewals** button with confirm + preview of due renewals count.
+- Use a reusable `ConfirmDialog` / `ActionModal` component (not bare `window.confirm`), consistent with Admin UI style.
+
+## 16. Package Validity Days + Auto Expiry
+- Add non-destructive column `validity_days INTEGER DEFAULT 0` to `packages` in `ensureSchema` (`ensureColumnExists`).
+- Package editor (Operations → Packages, `PackageRow` in `OperationsConsole.tsx` + `savePackage` in `turso.ts`): add editable **Validity Days** field (also keep duration value/unit visible); validate >=0 integer; extend listPackages to return it.
+- Expiry calculation helper: if `validity_days > 0` → expiry = start + validity_days - 1; else use existing `duration_value`/`duration_unit` calendar-month/day math. Use it for renewals and subscription creation; store snapshot of validity fields on new subscription row.
+- Seed/backfill sensible `validity_days` where day-based (15-day=15, single shake=1, 25 shakes=35, 30 shakes=40); leave month-based packages at 0 to preserve calendar-month math (admin may set explicit days if desired). Show effective validity in package list and renew preview.
+
+## 17. Auto-Renewal Engine + Daily Fees Due Reminders
+**Schema additions (non-destructive ALTER on `member_subscriptions`):** `package_id`, `auto_renew` (TEXT `true` default), `renewed_from` (previous subscription_id), `renewal_kind` (`MANUAL`|`AUTO`), `due_date`, `renewal_notified_at`, `renewal_reminder_last_sent_date`, `cancelled_reason`. Add Settings keys: `auto_renewal_enabled` (default `true`), `auto_renewal_days_before` (default `3`).
+
+**Turso action `processAutoRenewals({ asOfDate?, dryRun?, actor? })`**
+- For each member with pipeline `ACTIVE` only:
+  - Find current/latest paid non-cancelled subscription. Trigger when `daysLeft(expiry) <= auto_renewal_days_before` (3 days before expiry) OR expiry past while still ACTIVE and no renewal exists.
+  - Skip if a non-cancelled renewal already exists for this subscription (`renewed_from = current.subscription_id`) or member has a newer subscription with start > current expiry.
+  - Resolve plan/package: prefer subscription.package_id; else match plan_name; fallback current subscription fee/duration. Compute fee (package `final_price` or current fee), `nextStart = day after current expiry`, `nextExpiry` per validity helper.
+  - Create new subscription row: `renewal_kind='AUTO'`, `renewed_from=current.subscription_id`, `package_id`, `start_date=nextStart`, `expiry_date=nextExpiry`, `fee_amount`, `amount_paid=0`, `payment_status='PENDING'`, `status='PENDING_PAYMENT'`, `auto_renew='true'`, `due_date=current expiry date`, `notes='Auto renewal - fees due'`. Do NOT add to Collected; it counts in Outstanding.
+  - Create pending Invoice (+ item) for the renewal (optional but keeps receipts/accounting consistent; Collected still from amount_paid only).
+  - Send **Fees Due email** to member (and skip if no email) using `sendCustomEmail` (unsubscribe footer+headers, transaction subject `Fees Due: <Plan> Renewal - Wani's Club Level Up`, details: plan, next period dates, fee, due date); set `renewal_notified_at`.
+- **Daily reminder every day until renewed/paid:** on each run, for each existing `PENDING_PAYMENT` AUTO renewal not cancelled/voided and still unpaid, if `renewal_reminder_last_sent_date != today` → send **Fees Due Reminder** email with **random motivational line** (`getRandomAbsentMotivation`/new `getRandomFeeReminder` variants) + amount due/due date; set `renewal_reminder_last_sent_date = today`; stop once payment confirmed (PAID) or cancelled/void. Transactional subject `Fees Due Reminder: <Plan> - Wani's Club Level Up`.
+- Idempotent/dedupe: repeated manual runs same day must not create duplicate renewals (check `renewed_from`) or duplicate daily reminder (date guard). Return summary `{created, remindersSent, skipped, errors}`.
+- **Close auto-renewal when member moved to break/discontinued:** update `updateMemberPipeline` so when stage becomes `ON_BREAK` or `DISCONTINUED`: find member's pending AUTO renewals with `status='PENDING_PAYMENT'`/`payment_status='PENDING'` and set `status='CANCELLED'`, `payment_status='CANCELLED'`, `cancelled_reason='Member moved to <stage>'`, audit; set `auto_renew='false'` on current subscriptions so future runs don't create renewals while inactive. If later moved back to ACTIVE, admin can manually renew or toggle auto renew via Renew modal (no retrospective auto-creation).
+- **Scheduling:** add `vercel.json` cron `{ "crons": [{ "path": "/api/cron/subscription-renewals", "schedule": "0 1 * * *" }] }` (or equivalent daily) and route `src/app/api/cron/subscription-renewals/route.ts` verifying `Authorization: Bearer ${process.env.CRON_SECRET}` (env var documented; also allow admin token for manual call). Add manual **Run Auto Renewals** button in Members → Subscriptions (with confirm, optional dry-run preview).
+- **New admission fees:** Admission form (public + admin) already captures Fee Amount / Amount Paid / Payment Method; make `amountPaid` default 0 (never auto-full), show live Balance Due; on create if amountPaid > 0 record payment/invoice; if balance > 0 leave PENDING/PARTIAL + Outstanding and optionally send a Fees Due email (same transactional template) — require explicit admin entry for confirmation. Ensure payment status drives whether subscription is PAID vs Outstanding.
+
+## 18. Pagination / Search / Limit (default 50 rows) across Admin tables & reports
+- Create reusable hook/component e.g. `src/components/admin/TableControls.tsx` + `usePagination`:
+  - Search input (matches row text fields), optional filters, page-size selector (25 / **50 default** / 100), Prev/Next + “Showing X–Y of Z”, page reset on search/filter change.
+  - Client-side slicing for current datasets; exports use full filtered result (not current page).
+- Apply to:
+  - Members → Admissions table, Subscriptions & Fees table (add filters: status, payment_status, batch, search by name/ID/mobile/plan);
+  - Members pipeline: search exists; optionally limit per column (e.g., show first 50 per column or add pagination) — at minimum keep search + cap rendering (e.g., 50/column with "Load more");
+  - Attendance Report (search + pagination; keep batch/month filters);
+  - Lead CRM (search exists; cap/search already; ensure consistent);
+  - Events registrations table (filter + search + pagination 50);
+  - Operations Center panels: Trial Users, Payment Users, PT Leads, Reports, LAP Reports, Audit Logs, Shake Approvals, Packages (search/pagination 50); reuse one shared control component.
+  - Attendance history modal maybe limit 20 already.
+- Add server-side friendly support where trivial (limit/search params optional) but client-side is acceptable for current data sizes; ensure exports unaffected (export full filtered).
+
+## 19. Branded Printable QR Posters (Admission Form + Enquiry Form)
+- Add print-ready branded poster/card for **New Admission Form** and **New Enquiry Form** (and optionally Events) available in **Admin → Forms & QR**.
+- Design: A4 portrait (printable) with Wani's Club Level Up brand header/logo, tagline TRAIN • GROW • THRIVE, large title ("NEW MEMBER ADMISSION FORM" / "NEW ENQUIRY FORM"), short instruction ("Scan the QR to open the form on your phone"), large QR code pointing to `${origin}/admission` or `${origin}/enquiry`, printed URL below, orange accent footer; white/light print background so it prints cleanly. Include option A4 and A5? Start with A4 + A5 maybe dropdown; at least A4.
+- Implementation: add printable poster generator using `pdf-lib` + `qrcode` (both installed): `src/lib/qrPosterPdf.ts` generates PDF with brand header, logo image (use local `public/admin-icon-512.png` or add `public/levelup-logo.png` if cleaner), QR PNG generated via `QRCode.toBuffer(url)`, form title, scan instructions, URL, footer; embed with pdf-lib. New admin API route `POST /api/admin/forms/poster` (admin token or public? admin only) `{ type: "admission"|"enquiry"|"event", size?: "A4"|"A5", slug? }` returns `application/pdf` download; also maybe PNG image option using `qrcode`/canvas not needed.
+- Forms & QR page (`/admin/forms`): for each form card add **Download Branded Poster (PDF)** and **Print Poster** (print-friendly HTML preview page or open PDF). Also keep existing QR download/copy link. Optionally add event poster generation (event slug) later.
+- Ensure logo/QR supports print; test PDF opens and QR scans to correct URL.
+
+## 20. Validation for Round 3
+- `npx tsc --noEmit` and `npm run build`.
+- Fix regression: Renew with no payment must create PENDING/0 collected; repeated Renew can't silently duplicate; Renew modal prevents submit without confirm; partial payment updates PAID/PARTIAL/outstanding correctly; Record Payment updates collected/outstanding; Void/Delete require reason and update summaries; collect/outstanding recalc correct.
+- Repair accidental ₹33,000 renewal row via Void/correct and verify `getMembershipSummary` collected/outstanding values.
+- Auto renewal: mock near-expiry active subscription → run processAutoRenewals → creates exactly one PENDING renewal (start next day, expiry from package validity), Collected unchanged, Outstanding includes fee, Fees Due email attempted once; run again same day → no duplicate; next day simulation → one reminder email with random motivational line + updated reminder date; confirm payment → Collected increases, reminders stop; move member to ON_BREAK/DISCONTINUED → pending auto renewal CANCELLED with reason and no further reminders; move back ACTIVE → no auto-created retrospective record.
+- Package validity_days: edit package validity days, renew subscription → expiry auto-computed; packages list shows validity.
+- Pagination/search: tables default 50 rows, search filters, page controls work, exports include full filtered dataset.
+- Branded QR posters: download PDF for admission/enquiry → opens, QR scans to correct URL, header/logo/title present; print test.
+- Clean up all test subscriptions/members/reminders created during validation; preserve real existing records.

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Loader2, RefreshCw, MessageCircle, Mail, MailCheck, ArrowLeft } from "lucide-react";
+import { TableToolbar, useTablePagination } from "@/components/admin/TableControls";
 
 type ReportRow = {
   member_id: string;
@@ -87,6 +88,12 @@ export default function AttendanceReportPage() {
 
   useEffect(() => { if (token && !checking) loadReport(token); }, [token, checking, loadReport]);
 
+  const pager = useTablePagination(
+    rows,
+    (r) => [r.member_id, r.full_name, r.mobile, r.email, r.batch, r.pipeline_status].join(" "),
+    50
+  );
+
   const openWhatsApp = (r: ReportRow) => {
     const digits = whatsappDigits(r.mobile);
     if (!digits) { setMessage(`No mobile number for ${r.full_name}.`); return; }
@@ -96,7 +103,7 @@ export default function AttendanceReportPage() {
 
   const sendEmail = async (memberIds?: string[]) => {
     if (memberIds && memberIds.length === 0) { setMessage("No members to email."); return; }
-    const targetRows = memberIds ? rows.filter((r) => memberIds.includes(r.member_id)) : rows;
+    const targetRows = memberIds ? rows.filter((r) => memberIds.includes(r.member_id)) : pager.filtered;
     const withEmail = targetRows.filter((r) => r.email).length;
     if (!withEmail) { setMessage("No member email addresses available for this selection."); return; }
     if (!window.confirm(`Send ${monthLabel(month)} attendance report email to ${withEmail} member(s)?`)) return;
@@ -168,6 +175,19 @@ export default function AttendanceReportPage() {
 
         {message ? <div className="rounded-xl border border-brand-orange/40 bg-brand-orange/10 px-4 py-2 text-sm text-brand-orange">{message}</div> : null}
 
+        <TableToolbar
+          query={pager.query}
+          onQueryChange={pager.setQuery}
+          pageSize={pager.pageSize}
+          onPageSizeChange={pager.setPageSize}
+          page={pager.page}
+          totalPages={pager.totalPages}
+          total={pager.total}
+          onPrev={() => pager.setPage(Math.max(1, pager.page - 1))}
+          onNext={() => pager.setPage(Math.min(pager.totalPages, pager.page + 1))}
+          placeholder="Search members (name, ID, mobile, batch)..."
+        />
+
         <div className="overflow-x-auto rounded-2xl border border-zinc-800">
           <table className="w-full text-sm">
             <thead className="bg-zinc-900/60 text-left text-xs uppercase text-zinc-300">
@@ -179,7 +199,7 @@ export default function AttendanceReportPage() {
               ) : rows.length === 0 ? (
                 <tr><td colSpan={8} className="p-6 text-center text-zinc-400">No members found for this month / batch.</td></tr>
               ) : null}
-              {rows.map((r) => (
+              {pager.paged.map((r) => (
                 <tr key={r.member_id} className="border-t border-zinc-800">
                   <td className="p-3">
                     <p className="font-semibold text-white">{r.full_name}</p>

@@ -5,6 +5,7 @@ import { sendCustomEmail, sendSubmissionEmails } from "@/lib/email";
 import { sendWhatsAppConfirmation } from "@/lib/notify";
 import { sendWhatsAppText, isWhatsAppConfigured } from "@/lib/whatsapp";
 import { getRandomAbsentMotivation } from "@/lib/attendanceMessages";
+import { sendRenewalEmails } from "@/lib/subscriptionMessages";
 
 const ALLOWED_ACTIONS = new Set([
   "listPackagesAdmin",
@@ -41,6 +42,10 @@ const ALLOWED_ACTIONS = new Set([
   "createMemberSubscription",
   "renewMemberSubscription",
   "updateSubscriptionStatus",
+  "voidSubscription",
+  "deleteSubscription",
+  "recordSubscriptionPayment",
+  "processAutoRenewals",
   "getMembershipSummary",
   "saveMemberPhoto",
   "getMemberPhoto",
@@ -146,6 +151,15 @@ export async function POST(request: NextRequest) {
         })
       );
       dataRec.absentNotified = absentMembers.length;
+    }
+
+    if (action === "processAutoRenewals" && result.data.ok) {
+      const dataRec = result.data as Record<string, unknown>;
+      const emails = Array.isArray(dataRec.emails) ? dataRec.emails : [];
+      const mail = await sendRenewalEmails(emails);
+      dataRec.emailsSent = mail.sent;
+      dataRec.emailsFailed = mail.failed;
+      delete dataRec.emails;
     }
 
     return NextResponse.json(result.data);

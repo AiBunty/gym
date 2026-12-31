@@ -43,6 +43,36 @@ export default function AdminFormsPage() {
     }
   };
 
+  const downloadPoster = async (type: string, openInNewTab = false) => {
+    try {
+      const res = await fetch("/api/admin/forms/poster", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token, type, baseUrl: origin, size: "A4" }),
+      });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        alert(d?.message || "Failed to generate poster.");
+        return;
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (openInNewTab) {
+        window.open(url, "_blank", "noopener,noreferrer");
+      } else {
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `${type}-form-poster.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch {
+      alert("Failed to generate poster.");
+    }
+  };
+
   if (checking) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-zinc-950 text-white">
@@ -87,6 +117,12 @@ export default function AdminFormsPage() {
                   <a href={qrUrl} download={`${f.key}-qr.png`} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-800">
                     <Download size={14} /> Download QR
                   </a>
+                  <button onClick={() => downloadPoster(f.key)} className="inline-flex items-center gap-1.5 rounded-lg bg-brand-orange px-3 py-2 text-xs font-bold text-black hover:brightness-110">
+                    <Download size={14} /> Branded Poster PDF
+                  </button>
+                  <button onClick={() => downloadPoster(f.key, true)} className="inline-flex items-center gap-1.5 rounded-lg border border-brand-orange/60 px-3 py-2 text-xs font-semibold text-brand-orange">
+                    Print Poster
+                  </button>
                 </div>
               </div>
             );
