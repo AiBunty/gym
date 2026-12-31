@@ -34,7 +34,8 @@ export default function LeadCapturePopup() {
 
   useEffect(() => {
     if (!pathname) return;
-    if (pathname.startsWith("/enquiry") || pathname.startsWith("/admin")) return;
+    // Only show the on-entry lead popup on the homepage; shared form pages stay popup-free.
+    if (pathname !== "/") return;
 
     try {
       const seen = Number(window.localStorage.getItem(SEEN_KEY) || 0);

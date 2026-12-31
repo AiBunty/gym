@@ -1,12 +1,10 @@
 import Link from "next/link";
 import BackToTop from "@/components/BackToTop";
-import LeadCapturePopup from "@/components/LeadCapturePopup";
 
 export default function SiteFooter() {
   return (
     <>
     <BackToTop />
-    <LeadCapturePopup />
     <footer className="mt-16 border-t border-white/10 bg-black/40">
       <div className="mx-auto flex w-full max-w-6xl flex-col items-center gap-4 px-4 py-8 text-center sm:px-6 lg:px-8">
         <p className="font-display text-lg uppercase tracking-[0.18em] text-brand-orange">
