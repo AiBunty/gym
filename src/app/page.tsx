@@ -359,7 +359,7 @@ export default function Home() {
     <div className="relative min-h-screen overflow-x-hidden bg-black text-white">
       <div className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(circle_at_20%_10%,rgba(255,125,0,0.22),transparent_35%),radial-gradient(circle_at_80%_18%,rgba(255,125,0,0.12),transparent_30%),radial-gradient(circle_at_50%_90%,rgba(148,163,184,0.1),transparent_40%)]" />
 
-      <header className="sticky top-0 z-50 border-b border-white/10 bg-black/20 backdrop-blur-lg">
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[var(--theme-bg-black)]">
         <nav className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
           <a href="#home" className="flex items-center gap-3">
             <Image src="https://i.ibb.co/QBfngyt/Untitled-design-7.png" alt="Wani's Club Level Up logo" width={42} height={42} className="rounded-full bg-white object-contain p-1" priority />
@@ -398,7 +398,7 @@ export default function Home() {
           </div>
         </nav>
         {mobileNavOpen ? (
-          <div className="border-t border-white/10 bg-black/85 px-4 py-3 backdrop-blur-lg md:hidden">
+          <div className="border-t border-white/10 bg-black/95 px-4 py-3 md:hidden">
             <div className="mx-auto flex w-full max-w-6xl flex-wrap gap-2">
               {quickLinks.map((link) => (
                 <a

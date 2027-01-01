@@ -20,7 +20,7 @@ const links = [
 export default function SiteHeader() {
   const [open, setOpen] = useState(false);
   return (
-    <header className="sticky top-0 z-50 border-b border-white/10 bg-black/70 backdrop-blur-lg">
+    <header className="sticky top-0 z-50 border-b border-white/10 bg-black/95">
       <nav className="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <Link href="/#home" className="flex items-center gap-3">
           <Image
