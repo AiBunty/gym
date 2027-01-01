@@ -16,9 +16,18 @@ export default function AdminLoginPage() {
 
   useEffect(() => {
     const token = localStorage.getItem("admin_token");
-    if (token) {
-      router.push("/admin");
-    }
+    if (!token) return;
+    fetch("/api/admin/auth/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.ok) router.push("/admin");
+        else localStorage.removeItem("admin_token");
+      })
+      .catch(() => localStorage.removeItem("admin_token"));
   }, [router]);
 
   const requestOtp = async (e?: React.FormEvent, resend = false) => {
