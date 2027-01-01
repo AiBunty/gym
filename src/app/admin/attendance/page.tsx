@@ -73,8 +73,8 @@ export default function AdminAttendancePage() {
     if (!stored) { router.push("/admin-login"); return; }
     setToken(stored);
     fetch("/api/admin/auth/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: stored }) })
-      .then((r) => r.json()).then((d) => { if (!d?.ok) router.push("/admin-login"); })
-      .catch(() => router.push("/admin-login")).finally(() => setChecking(false));
+      .then((r) => r.json()).then((d) => { if (!d?.ok) { router.push("/admin-login"); return; } setChecking(false); })
+      .catch(() => router.push("/admin-login"));
     fetch("/api/public/batch-timings")
       .then((r) => r.json())
       .then((d) => {

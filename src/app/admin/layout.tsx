@@ -9,6 +9,9 @@ export const metadata: Metadata = {
     statusBarStyle: "black-translucent",
     title: "LevelUp Admin",
   },
+  other: {
+    "mobile-web-app-capable": "yes",
+  },
   icons: {
     apple: "/apple-touch-icon.png",
     icon: "/admin-icon-192.png",

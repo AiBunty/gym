@@ -141,10 +141,10 @@ export default function AdminMembersPage() {
     })
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.ok) router.push("/admin-login");
+        if (!d?.ok) { router.push("/admin-login"); return; } setChecking(false);
       })
       .catch(() => router.push("/admin-login"))
-      .finally(() => setChecking(false));
+      ;
   }, [router]);
 
   const loadAll = useCallback(async (t: string) => {

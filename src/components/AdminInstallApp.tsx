@@ -31,7 +31,6 @@ export default function AdminInstallApp({ className }: { className?: string }) {
     }
 
     const onPrompt = (event: Event) => {
-      event.preventDefault();
       setPromptEvent(event as BeforeInstallPromptEvent);
     };
     const onInstalled = () => {

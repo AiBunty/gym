@@ -39,10 +39,10 @@ export default function AdminWhatsAppPage() {
     })
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.ok) router.push("/admin-login");
+        if (!d?.ok) { router.push("/admin-login"); return; } setChecking(false);
       })
       .catch(() => router.push("/admin-login"))
-      .finally(() => setChecking(false));
+      ;
   }, [router]);
 
   const post = useCallback(async (path: string, t: string) => {
