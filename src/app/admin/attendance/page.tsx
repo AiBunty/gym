@@ -255,7 +255,7 @@ export default function AdminAttendancePage() {
           </button>
         </header>
 
-        <div className="sticky top-0 z-20 -mx-4 grid gap-3 border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur sm:mx-0 sm:rounded-2xl sm:border sm:px-4 lg:grid-cols-[170px_1fr_auto]">
+        <div className="sticky top-0 z-20 -mx-4 grid gap-3 border-b border-zinc-800 bg-zinc-950 px-4 py-3 sm:mx-0 sm:rounded-2xl sm:border sm:px-4 lg:grid-cols-[170px_1fr_auto]">
           <div>
             <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-zinc-300">Date</label>
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded-xl border border-zinc-700 bg-black px-3 py-2 text-sm text-white" />

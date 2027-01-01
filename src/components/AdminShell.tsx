@@ -72,39 +72,27 @@ const NAV: NavItem[] = [
   { href: "/admin/whatsapp", label: "WhatsApp", icon: MessageCircle },
 ];
 
-export default function AdminShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname() || "";
-  const router = useRouter();
-  const [open, setOpen] = useState(false);
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+function isActivePath(pathname: string, href: string, exact?: boolean) {
+  return exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
+}
 
-  const logout = () => {
-    localStorage.removeItem("admin_token");
-    router.push("/admin-login");
-  };
-
-  const isActive = (href: string, exact?: boolean) =>
-    exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
-
-  useEffect(() => {
-    setOpenGroups((prev) => {
-      const next = { ...prev };
-      for (const item of NAV) {
-        if (item.children && item.children.some((c) => isActive(c.href, c.exact))) {
-          next[item.href] = true;
-        }
-      }
-      return next;
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pathname]);
-
-  const NavList = ({ onNavigate }: { onNavigate?: () => void }) => (
+function SidebarNav({
+  pathname,
+  openGroups,
+  onToggleGroup,
+  onNavigate,
+}: {
+  pathname: string;
+  openGroups: Record<string, boolean>;
+  onToggleGroup: (href: string) => void;
+  onNavigate?: () => void;
+}) {
+  return (
     <nav className="flex flex-1 flex-col gap-1 overflow-y-auto">
       {NAV.map((item) => {
         const Icon = item.icon;
         if (!item.children) {
-          const active = isActive(item.href, item.exact);
+          const active = isActivePath(pathname, item.href, item.exact);
           return (
             <Link
               key={item.href}
@@ -119,13 +107,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             </Link>
           );
         }
-        const groupActive = item.children.some((c) => isActive(c.href, c.exact));
+        const groupActive = item.children.some((c) => isActivePath(pathname, c.href, c.exact));
         const isOpen = Boolean(openGroups[item.href]);
         return (
           <div key={item.href}>
             <button
               type="button"
-              onClick={() => setOpenGroups((prev) => ({ ...prev, [item.href]: !isOpen }))}
+              onClick={() => onToggleGroup(item.href)}
               className={`flex w-full items-center gap-3 rounded-xl border-l-2 px-3 py-2.5 text-sm font-semibold transition ${
                 groupActive ? "border-brand-orange bg-brand-orange/10 text-brand-orange" : "border-transparent text-zinc-100 hover:bg-zinc-900 hover:text-white"
               }`}
@@ -138,7 +126,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             {isOpen ? (
               <div className="mt-1 ml-4 space-y-0.5 border-l border-zinc-800 pl-3">
                 {item.children.map((child) => {
-                  const childActive = isActive(child.href, child.exact);
+                  const childActive = isActivePath(pathname, child.href, child.exact);
                   return (
                     <Link
                       key={child.href}
@@ -159,6 +147,37 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       })}
     </nav>
   );
+}
+
+export default function AdminShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname() || "";
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  const logout = () => {
+    localStorage.removeItem("admin_token");
+    router.push("/admin-login");
+  };
+
+  useEffect(() => {
+    setOpenGroups((prev) => {
+      let next: Record<string, boolean> | null = null;
+      for (const item of NAV) {
+        if (!item.children) continue;
+        const shouldOpen = item.children.some((c) => isActivePath(pathname, c.href, c.exact));
+        if (shouldOpen && !prev[item.href]) {
+          if (!next) next = { ...prev };
+          next[item.href] = true;
+        }
+      }
+      return next || prev;
+    });
+  }, [pathname]);
+
+  const toggleGroup = (href: string) => {
+    setOpenGroups((prev) => ({ ...prev, [href]: !prev[href] }));
+  };
 
   return (
     <div className="admin-shell min-h-screen bg-zinc-950 text-white">
@@ -168,7 +187,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
           <Image src="https://i.ibb.co/QBfngyt/Untitled-design-7.png" alt="Level Up" width={38} height={38} className="rounded-full bg-white object-contain p-1" />
           <span className="font-display text-sm uppercase tracking-[0.16em] text-brand-orange">Admin Panel</span>
         </Link>
-        <NavList />
+        <SidebarNav pathname={pathname} openGroups={openGroups} onToggleGroup={toggleGroup} />
         <div className="mt-4 border-t border-zinc-800 pt-4">
           <AdminInstallApp className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-3 py-2 text-xs font-semibold text-brand-orange hover:bg-brand-orange/20" />
           <a href="/" target="_blank" rel="noreferrer" className="mb-2 block rounded-xl px-3 py-2 text-xs font-semibold text-zinc-200 hover:bg-zinc-900 hover:text-white">
@@ -181,7 +200,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       </aside>
 
       {/* Mobile top bar */}
-      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-800 bg-zinc-950/95 px-4 py-3 backdrop-blur lg:hidden">
+      <div className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4 py-3 lg:hidden">
         <Link href="/admin" className="flex items-center gap-2">
           <Image src="https://i.ibb.co/QBfngyt/Untitled-design-7.png" alt="Level Up" width={32} height={32} className="rounded-full bg-white object-contain p-1" />
           <span className="font-display text-xs uppercase tracking-[0.14em] text-brand-orange">Admin Panel</span>
@@ -202,7 +221,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
                 <X size={18} />
               </button>
             </div>
-            <NavList onNavigate={() => setOpen(false)} />
+            <SidebarNav pathname={pathname} openGroups={openGroups} onToggleGroup={toggleGroup} onNavigate={() => setOpen(false)} />
             <div className="mt-4 border-t border-zinc-800 pt-4">
               <AdminInstallApp className="mb-2 flex w-full items-center justify-center gap-2 rounded-xl border border-brand-orange/60 bg-brand-orange/10 px-3 py-2 text-xs font-semibold text-brand-orange hover:bg-brand-orange/20" />
               <button onClick={logout} className="flex w-full items-center gap-2 rounded-xl bg-red-600/80 px-3 py-2.5 text-sm font-semibold text-white">

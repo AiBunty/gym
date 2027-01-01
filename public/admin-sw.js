@@ -7,8 +7,12 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET") return;
-  const url = new URL(event.request.url);
+  const request = event.request;
+  if (request.method !== "GET") return;
+  // Never intercept navigations — let Next.js handle routing normally.
+  if (request.mode === "navigate") return;
+  const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  event.respondWith(fetch(event.request).catch(() => caches.match(event.request)));
+  if (url.pathname.startsWith("/api/")) return;
+  event.respondWith(fetch(request));
 });

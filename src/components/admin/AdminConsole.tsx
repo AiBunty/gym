@@ -1618,7 +1618,7 @@ export default function AdminConsole({
 
         {/* Tab Navigation */}
         {!embedded && consoleTabs.length > 1 ? (
-        <div className="sticky top-0 z-20 -mx-4 flex gap-3 overflow-x-auto border-b border-zinc-800 bg-zinc-950/95 px-4 pb-2 backdrop-blur sm:mx-0 sm:px-0">
+        <div className="sticky top-0 z-20 -mx-4 flex gap-3 overflow-x-auto border-b border-zinc-800 bg-zinc-950 px-4 pb-2 sm:mx-0 sm:px-0">
           {consoleTabs.map((t) => (
             <button
               key={t.id}

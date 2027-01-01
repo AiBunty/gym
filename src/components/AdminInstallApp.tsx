@@ -23,7 +23,11 @@ export default function AdminInstallApp({ className }: { className?: string }) {
     if (standalone) setInstalled(true);
 
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/admin-sw.js", { scope: "/admin" }).catch(() => {});
+      const w = window as unknown as { __levelupAdminSwRegistered?: boolean };
+      if (!w.__levelupAdminSwRegistered) {
+        w.__levelupAdminSwRegistered = true;
+        navigator.serviceWorker.register("/admin-sw.js", { scope: "/admin" }).catch(() => {});
+      }
     }
 
     const onPrompt = (event: Event) => {
