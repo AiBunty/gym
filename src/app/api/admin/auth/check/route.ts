@@ -7,16 +7,14 @@ export async function POST(request: NextRequest) {
 
     if (!token) {
       return NextResponse.json(
-        { ok: false, message: "Token required" },
-        { status: 401 }
+        { ok: false, message: "Token required" }
       );
     }
 
     const verification = verifyAdminToken(token);
     if (!verification.ok) {
       return NextResponse.json(
-        { ok: false, message: verification.message },
-        { status: 401 }
+        { ok: false, message: verification.message }
       );
     }
 

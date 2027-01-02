@@ -54,7 +54,7 @@ export default function OperationsConsole({ tab }: { tab: OperationsTab }) {
     })
       .then((r) => r.json())
       .then((d) => {
-        if (!d?.ok) { router.push("/admin-login"); return; } setChecking(false);
+        if (!d?.ok) { localStorage.removeItem("admin_token"); router.push("/admin-login"); return; } setChecking(false);
       })
       .catch(() => router.push("/admin-login"))
       ;
